@@ -1,0 +1,40 @@
+{
+  "name": "@tacman1123/otio-player",
+  "version": "0.1.0",
+  "description": "Browser player for OpenTimelineIO playback projections (photos, narration, captions, speed control), built on Remotion; plus an otio-render CLI that renders the same composition to MP4.",
+  "type": "module",
+  "main": "dist/player.js",
+  "module": "dist/player.js",
+  "exports": {
+    ".": "./dist/player.js",
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "otio-render": "render.mjs"
+  },
+  "files": ["dist", "src", "render.mjs", "README.md", "LICENSE"],
+  "sideEffects": false,
+  "scripts": {
+    "build": "esbuild src/player.tsx --bundle --format=esm --minify --legal-comments=linked --define:process.env.NODE_ENV=\\\"production\\\" --outfile=dist/player.js",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test src/*.test.mjs",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build"
+  },
+  "dependencies": {
+    "@remotion/bundler": "4.0.534",
+    "@remotion/player": "4.0.534",
+    "@remotion/renderer": "4.0.534",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "remotion": "4.0.534"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "esbuild": "0.28.2",
+    "typescript": "7.0.2"
+  },
+  "repository": {"type": "git", "url": "git+https://github.com/tacman/otio-player.git"},
+  "keywords": ["opentimelineio", "otio", "remotion", "player", "captions", "symfony", "importmap"],
+  "license": "MIT"
+}
