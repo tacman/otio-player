@@ -1,0 +1,80 @@
+/**
+ * Camera for a newspaper clipping scene: the whole article, then its headline, then the quote, with the
+ * quote's lines marked as the narrator reads them and lifted out as a pull quote.
+ *
+ * Coordinates are pixels of the clipping image; times are seconds from the start of the clip.
+ * Everything here is a pure function of time, so a frame renders the same in the player and the MP4.
+ */
+
+/** x, y, width, height in clipping-image pixels. */
+export type Box = [number, number, number, number];
+/** A quote line: its box, and when the narrator starts and finishes reading it. */
+export type QuoteLine = {box: Box; start: number; end: number};
+export type Clipping = {
+  width: number; height: number;
+  headline: Box[]; headlineAt: number | null;
+  lines: QuoteLine[]; quote: string; pullAt: number; attribution: string;
+};
+/** Point of the image at the frame's focus (x, y), the frame point it sits on (cx, cy), and scale. */
+export type Camera = {x: number; y: number; cx: number; cy: number; s: number};
+
+/** Seconds a camera move takes; it is timed to arrive as the words it shows are spoken. */
+export const GLIDE = 2.2;
+
+export function union(boxes: Box[]): Box {
+  const x0 = Math.min(...boxes.map(b => b[0])), y0 = Math.min(...boxes.map(b => b[1]));
+  const x1 = Math.max(...boxes.map(b => b[0] + b[2])), y1 = Math.max(...boxes.map(b => b[1] + b[3]));
+  return [x0, y0, x1 - x0, y1 - y0];
+}
+
+/** The three framings, for a frame of W × H. */
+export function shots(c: Clipping, W: number, H: number): {article: Camera; headline: Camera | null; quote: Camera} {
+  const article = {x: c.width / 2, y: c.height / 2, cx: W / 2, cy: H / 2, s: Math.min(0.86 * H / c.height, 0.8 * W / c.width)};
+  let headline: Camera | null = null;
+  if (c.headline.length) {
+    const [x, y, w, h] = union(c.headline);
+    // Never wider than the frame: on a wide, short clipping a big zoom cuts off the lines below the headline.
+    headline = {x: x + w / 2, y: y + h / 2, cx: W / 2, cy: 0.42 * H, s: Math.min(0.82 * W / w, 1.6, 0.95 * W / c.width)};
+  }
+  // The article sits in the left half, centred on the quote, leaving the right for the pull quote.
+  const [x, y, w, h] = c.lines.length ? union(c.lines.map(l => l.box)) : [0, 0, c.width, c.height];
+  const quote = {x: x + w / 2, y: y + h / 2, cx: 0.29 * W, cy: H / 2, s: Math.min(1, 0.54 * W / c.width)};
+  return {article, headline, quote};
+}
+
+const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+
+/** Moves between framings: focus and frame point move together, scale geometrically, so the camera glides straight. */
+export function between(a: Camera, b: Camera, k: number): Camera {
+  const e = ease(Math.max(0, Math.min(1, k)));
+  const mix = (p: number, q: number) => p + (q - p) * e;
+  return {x: mix(a.x, b.x), y: mix(a.y, b.y), cx: mix(a.cx, b.cx), cy: mix(a.cy, b.cy), s: a.s * Math.pow(b.s / a.s, e)};
+}
+
+/** The camera at time t. Each move ends when its words are spoken, starting no earlier than the last one ended. */
+export function cameraAt(c: Clipping, W: number, H: number, t: number): Camera {
+  const {article, headline, quote} = shots(c, W, H);
+  const stops: {at: number; cam: Camera}[] = [];
+  if (headline && c.headlineAt !== null) stops.push({at: c.headlineAt, cam: headline});
+  if (c.lines.length) stops.push({at: c.lines[0].start, cam: quote});
+  let cam = article, free = 0.3;
+  for (const stop of stops) {
+    const start = Math.max(free, stop.at - GLIDE);
+    const end = Math.max(start + 0.8, stop.at);
+    if (t < start) return cam;
+    if (t < end) return between(cam, stop.cam, (t - start) / (end - start));
+    cam = stop.cam;
+    free = end + 0.4;
+  }
+  return cam;
+}
+
+/** How much of each quote line is marked at time t, 0–1. */
+export function marked(c: Clipping, t: number): number[] {
+  return c.lines.map(l => Math.max(0, Math.min(1, (t - l.start) / Math.max(0.2, l.end - l.start))));
+}
+
+/** The CSS transform that puts the camera's focus on its frame point (transform-origin 0 0). */
+export function transform(cam: Camera): string {
+  return `translate(${cam.cx - cam.s * cam.x}px, ${cam.cy - cam.s * cam.y}px) scale(${cam.s})`;
+}

@@ -1,0 +1,43 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {cameraAt, marked, shots, between} from './clipping.ts';
+
+const clip = {
+  width: 947, height: 853,
+  headline: [[80, 48, 848, 50], [28, 104, 222, 54]], headlineAt: 5.9,
+  lines: [{box: [510, 493, 404, 49], start: 14.4, end: 15.6}, {box: [28, 553, 884, 49], start: 15.6, end: 18.9}],
+  quote: 'Two boats already up for this river', pullAt: 19.4, attribution: 'Des Moines Courier, March 3, 1853',
+};
+
+test('the camera holds the whole article, then arrives on the headline and the quote as they are spoken', () => {
+  const {article, headline, quote} = shots(clip, 1280, 720);
+  assert.deepEqual(cameraAt(clip, 1280, 720, 0), article);
+  assert.deepEqual(cameraAt(clip, 1280, 720, 5.9), headline);
+  assert.deepEqual(cameraAt(clip, 1280, 720, 14.4), quote);
+  assert.deepEqual(cameraAt(clip, 1280, 720, 30), quote);
+});
+
+test('a glide moves focus and scale together and ends exactly on its target', () => {
+  const a = {x: 0, y: 0, cx: 0, cy: 0, s: 1}, b = {x: 100, y: 50, cx: 10, cy: 20, s: 4};
+  assert.deepEqual(between(a, b, 1), b);
+  assert.equal(between(a, b, 0.5).s, 2);
+});
+
+test('without a headline the camera goes from the article straight to the quote', () => {
+  const plain = {...clip, headline: [], headlineAt: null};
+  const {article, quote} = shots(plain, 1280, 720);
+  assert.deepEqual(cameraAt(plain, 1280, 720, 10), article);
+  assert.deepEqual(cameraAt(plain, 1280, 720, 14.4), quote);
+});
+
+test('the headline shot never makes a wide clipping wider than the frame', () => {
+  const wide = {...clip, width: 1025, height: 422, headline: [[340, 50, 300, 20]]};
+  const {headline} = shots(wide, 1280, 720);
+  assert.ok(headline.s * wide.width <= 0.95 * 1280 + 1e-9);
+});
+
+test('each quote line is marked while it is read', () => {
+  assert.deepEqual(marked(clip, 14), [0, 0]);
+  assert.deepEqual(marked(clip, 15.6), [1, 0]);
+  assert.deepEqual(marked(clip, 20), [1, 1]);
+});

@@ -1,14 +1,17 @@
 /** OTIO playback composition (Remotion). The browser player and the MP4 renderer both mount this. */
 import {fadeLevel} from './fade';
 import {subtitleAt, subtitleChunks} from './subtitles';
+import {type Clipping, cameraAt, marked, transform} from './clipping';
 import React from 'react';
-import {AbsoluteFill, Easing, Img, Sequence, interpolate, Html5Audio as Audio, Html5Video as Video, useCurrentFrame} from 'remotion';
+import {AbsoluteFill, Easing, Img, Sequence, interpolate, Html5Audio as Audio, Html5Video as Video, useCurrentFrame, useVideoConfig} from 'remotion';
 
 export type PlaybackClip = {
   id: string; assetId: string; name: string; kind: 'image' | 'audio' | 'video'; url: string;
   startFrame: number; durationFrames: number; sourceStartSeconds: number; layer: number;
-  gain: number; muted: boolean; layout: 'editorial' | 'lower-third' | 'title' | 'credits' | 'chat'; caption: string; eyebrow: string; credit: string;
+  gain: number; muted: boolean; layout: 'editorial' | 'lower-third' | 'title' | 'credits' | 'chat' | 'clipping'; caption: string; eyebrow: string; credit: string;
   chat?: {previous?: {speaker: string; text: string}; outgoing?: boolean; time?: string};
+  /** For the `clipping` layout: headline and quote boxes on the image, timed to the narration. */
+  clipping?: Clipping | null;
   fadeInFrames?: number; fadeOutFrames?: number;
   motion: {fromScale: number; toScale: number; fromX: number; toX: number; fromY: number; toY: number};
 };
@@ -44,6 +47,9 @@ function Visual({clip, fps, motion, captions, level}: {clip: PlaybackClip; fps: 
   const pace = Math.min(1, clip.durationFrames / (5 * fps));
   const titleIn = (seconds: number) => wipe(frame, Math.round(seconds * fps * pace), clip.durationFrames - Math.round(1.6 * fps * pace), Math.max(1, Math.round(0.7 * fps * pace)));
   const imageStyle: React.CSSProperties = {width: '100%', height: '100%', objectFit: 'cover', objectPosition: `${x}% ${y}%`, transform: `scale(${scale})`, transformOrigin: `${x}% ${y}%`};
+  if (clip.layout === 'clipping' && clip.clipping && clip.kind === 'image') {
+    return <ClippingVisual clip={clip} clipping={clip.clipping} fps={fps} captions={captions} opacity={opacity} progress={progress}/>;
+  }
   if (clip.layout === 'chat') {
     const outgoing=clip.chat?.outgoing ?? false;
     const previous=clip.chat?.previous;
@@ -117,6 +123,46 @@ function Visual({clip, fps, motion, captions, level}: {clip: PlaybackClip; fps: 
       <span style={{background:'rgba(0,0,0,.82)',color:'#fff',font:'500 30px/1.5 Arial, Helvetica, sans-serif',padding:'3px 12px',boxDecorationBreak:'clone',WebkitBoxDecorationBreak:'clone'}}>{subtitleAt(subtitleChunks(clip.caption), progress)}</span>
     </div>}
     {!credits && clip.credit && <div data-otio-credit style={{position:'absolute',bottom:22,right:36,color:'#e5dfd5',fontSize:15,letterSpacing:1,textShadow:'0 1px 3px rgba(0,0,0,.8)'}}>{clip.credit}</div>}
+  </AbsoluteFill>;
+}
+
+const PAPER = '#15191d';
+const GOLD = '#d9b071';
+
+/**
+ * A newspaper clipping: the whole article, a move onto its headline, then the quote, marked line by line
+ * as the narrator reads it, lifted out beside the page. Seek-safe: everything is a function of the frame.
+ */
+function ClippingVisual({clip, clipping: c, fps, captions, opacity, progress}: {clip: PlaybackClip; clipping: Clipping; fps: number; captions: boolean; opacity: number; progress: number}) {
+  const frame = useCurrentFrame();
+  const t = frame / fps;
+  const {width: W, height: H} = useVideoConfig();
+  const cam = cameraAt(c, W, H, t);
+  const marks = marked(c, t);
+  const quoteStart = c.lines.length ? c.lines[0].start : Infinity;
+  const dim = interpolate(t, [quoteStart, quoteStart + 0.8], [0, 0.55], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'});
+  const pull = interpolate(t, [c.pullAt, c.pullAt + 1], [0, 1], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: EASE});
+  return <AbsoluteFill style={{background: PAPER, opacity, overflow: 'hidden'}}>
+    <div data-otio-clipping={clip.id} style={{position: 'absolute', left: 0, top: 0, width: c.width, height: c.height, transformOrigin: '0 0', transform: transform(cam), boxShadow: '0 18px 50px rgba(0,0,0,.6)'}}>
+      <Img src={clip.url} style={{display: 'block', width: c.width, height: c.height}}/>
+      <div style={{position: 'absolute', inset: 0, background: PAPER, opacity: dim}}/>
+      {c.lines.map((line, i) => {
+        const [x, y, w, h] = line.box;
+        return <div key={i} data-otio-mark={i} style={{position: 'absolute', left: x - 4, top: y - 4, width: (w + 8) * marks[i], height: h + 8, overflow: 'hidden'}}>
+          <Img src={clip.url} style={{position: 'absolute', left: 4 - x, top: 4 - y, width: c.width, height: c.height, maxWidth: 'none'}}/>
+          <div style={{position: 'absolute', inset: 0, background: 'rgba(242,190,80,.62)', mixBlendMode: 'multiply'}}/>
+        </div>;
+      })}
+    </div>
+    {c.lines.length > 0 && <div data-otio-pull-quote style={{position: 'absolute', left: 0.59 * W, top: '50%', width: 0.35 * W, opacity: pull, transform: `translateY(calc(-50% + ${(1 - pull) * 16}px))`, color: '#fffaf1'}}>
+      <div style={{width: 48, height: 3, background: GOLD, marginBottom: 22}}/>
+      <div style={{fontFamily: 'Georgia, serif', fontSize: c.quote.length > 90 ? 32 : 40, lineHeight: 1.22}}>{'\u201c' + c.quote + '\u201d'}</div>
+      {c.attribution && <div style={{fontSize: 15, letterSpacing: 1.5, textTransform: 'uppercase', color: GOLD, marginTop: 22}}>{c.attribution}</div>}
+    </div>}
+    {captions && clip.caption && t < quoteStart && <div data-otio-cc style={{position: 'absolute', left: '10%', right: '10%', bottom: 36, textAlign: 'center'}}>
+      <span style={{background: 'rgba(0,0,0,.82)', color: '#fff', font: '500 30px/1.5 Arial, Helvetica, sans-serif', padding: '3px 12px', boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone'}}>{subtitleAt(subtitleChunks(clip.caption), progress)}</span>
+    </div>}
+    {clip.credit && <div data-otio-credit style={{position: 'absolute', top: 22, right: 36, color: '#e5dfd5', fontSize: 15, letterSpacing: 1, textShadow: '0 1px 3px rgba(0,0,0,.8)'}}>{clip.credit}</div>}
   </AbsoluteFill>;
 }
 
