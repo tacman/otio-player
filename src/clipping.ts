@@ -1,6 +1,6 @@
 /**
  * Camera for a newspaper clipping scene: the whole article, then its headline, then the quote, with the
- * quote's lines marked as the narrator reads them and lifted out as a pull quote.
+ * whole quote marked at once and lifted out as a pull quote.
  *
  * Coordinates are pixels of the clipping image; times are seconds from the start of the clip.
  * Everything here is a pure function of time, so a frame renders the same in the player and the MP4.
@@ -72,9 +72,19 @@ export function cameraAt(c: Clipping, W: number, H: number, t: number): Camera {
   return cam;
 }
 
-/** How much of each quote line is marked at time t, 0–1. */
-export function marked(c: Clipping, t: number): number[] {
-  return c.lines.map(l => Math.max(0, Math.min(1, (t - l.start) / Math.max(0.2, l.end - l.start))));
+/** Seconds the whole quote takes to light up, all lines together. */
+export const MARK = 0.6;
+
+/** How strongly the quote is marked at time t, 0–1: every line at once as the narrator reaches it, not word by word. */
+export function marked(c: Clipping, t: number): number {
+  if (!c.lines.length) return 0;
+  return Math.max(0, Math.min(1, (t - c.lines[0].start) / MARK));
+}
+
+/** When the pull quote appears: as the quote is marked, not after it has been read out; a speaker's, as they speak. */
+export function pullAt(c: Clipping): number {
+  const start = c.lines.length ? c.lines[0].start + MARK : c.pullAt;
+  return c.speaker ? c.speaker.at : Math.min(c.pullAt, start);
 }
 
 /** The CSS transform that puts the camera's focus on its frame point (transform-origin 0 0). */

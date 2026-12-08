@@ -1,7 +1,7 @@
 /** OTIO playback composition (Remotion). The browser player and the MP4 renderer both mount this. */
 import {fadeLevel} from './fade';
 import {subtitleAt, subtitleChunks} from './subtitles';
-import {type Clipping, cameraAt, marked, pullQuote, transform} from './clipping';
+import {type Clipping, cameraAt, marked, pullAt, pullQuote, transform} from './clipping';
 import React from 'react';
 import {AbsoluteFill, Easing, Img, Sequence, interpolate, Html5Audio as Audio, Html5Video as Video, useCurrentFrame, useVideoConfig} from 'remotion';
 
@@ -130,18 +130,19 @@ const PAPER = '#15191d';
 const GOLD = '#d9b071';
 
 /**
- * A newspaper clipping: the whole article, a move onto its headline, then the quote, marked line by line
- * as the narrator reads it, lifted out beside the page. Seek-safe: everything is a function of the frame.
+ * A newspaper clipping: the whole article, a move onto its headline, then the quote, marked all at once
+ * as the narrator reaches it, with the rest of the page dimmed, and lifted out beside the page. Seek-safe: everything is a function of the frame.
  */
 function ClippingVisual({clip, clipping: c, fps, captions, opacity, progress}: {clip: PlaybackClip; clipping: Clipping; fps: number; captions: boolean; opacity: number; progress: number}) {
   const frame = useCurrentFrame();
   const t = frame / fps;
   const {width: W, height: H} = useVideoConfig();
   const cam = cameraAt(c, W, H, t);
-  const marks = marked(c, t);
+  const mark = marked(c, t);
+  const pullStart = pullAt(c);
   const quoteStart = c.lines.length ? c.lines[0].start : Infinity;
   const dim = interpolate(t, [quoteStart, quoteStart + 0.8], [0, 0.55], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'});
-  const pull = interpolate(t, [c.pullAt, c.pullAt + 1], [0, 1], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: EASE});
+  const pull = interpolate(t, [pullStart, pullStart + 0.8], [0, 1], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: EASE});
   const panel = pullQuote(c);
   return <AbsoluteFill style={{background: PAPER, opacity, overflow: 'hidden'}}>
     <div data-otio-clipping={clip.id} style={{position: 'absolute', left: 0, top: 0, width: c.width, height: c.height, transformOrigin: '0 0', transform: transform(cam), boxShadow: '0 18px 50px rgba(0,0,0,.6)'}}>
@@ -149,7 +150,7 @@ function ClippingVisual({clip, clipping: c, fps, captions, opacity, progress}: {
       <div style={{position: 'absolute', inset: 0, background: PAPER, opacity: dim}}/>
       {c.lines.map((line, i) => {
         const [x, y, w, h] = line.box;
-        return <div key={i} data-otio-mark={i} style={{position: 'absolute', left: x - 4, top: y - 4, width: (w + 8) * marks[i], height: h + 8, overflow: 'hidden'}}>
+        return <div key={i} data-otio-mark={i} style={{position: 'absolute', left: x - 4, top: y - 4, width: w + 8, height: h + 8, overflow: 'hidden', opacity: mark}}>
           <Img src={clip.url} style={{position: 'absolute', left: 4 - x, top: 4 - y, width: c.width, height: c.height, maxWidth: 'none'}}/>
           <div style={{position: 'absolute', inset: 0, background: 'rgba(242,190,80,.62)', mixBlendMode: 'multiply'}}/>
         </div>;

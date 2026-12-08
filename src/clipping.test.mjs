@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {cameraAt, marked, shots, between, pullQuote} from './clipping.ts';
+import {cameraAt, marked, pullAt, shots, between, pullQuote, MARK} from './clipping.ts';
 
 const clip = {
   width: 947, height: 853,
@@ -36,10 +36,16 @@ test('the headline shot never makes a wide clipping wider than the frame', () =>
   assert.ok(headline.s * wide.width <= 0.95 * 1280 + 1e-9);
 });
 
-test('each quote line is marked while it is read', () => {
-  assert.deepEqual(marked(clip, 14), [0, 0]);
-  assert.deepEqual(marked(clip, 15.6), [1, 0]);
-  assert.deepEqual(marked(clip, 20), [1, 1]);
+test('the whole quote is marked at once as the narrator reaches it, not line by line', () => {
+  assert.equal(marked(clip, 14), 0);
+  assert.ok(Math.abs(marked(clip, 14.4 + MARK / 2) - 0.5) < 1e-9);
+  assert.equal(marked(clip, 15.1), 1);
+});
+
+test('the pull quote comes up with the mark, and a speaker\'s when they speak', () => {
+  assert.equal(pullAt(clip), 14.4 + MARK);
+  const speaker = {quote: 'q', attribution: 'a', portrait: null, at: 22, end: 28};
+  assert.equal(pullAt({...clip, speaker}), 22);
 });
 
 test("a speaker's own words, credit and portrait take the pull quote", () => {
