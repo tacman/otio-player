@@ -12,8 +12,15 @@ export type PlaybackClip = {
   chat?: {previous?: {speaker: string; text: string}; outgoing?: boolean; time?: string};
   /** For the `clipping` layout: headline and quote boxes on the image, timed to the narration. */
   clipping?: Clipping | null;
+  /** For the `credits` layout: the roll in sections; without it the caption's text sections are shown. */
+  roll?: CreditSection[] | null;
   fadeInFrames?: number; fadeOutFrames?: number;
   motion: {fromScale: number; toScale: number; fromX: number; toX: number; fromY: number; toY: number};
+};
+export type CreditSection = {
+  heading: string;
+  groups?: {name?: string; items: {when?: string; title?: string; by?: string}[]}[];
+  lines?: string[];
 };
 export type Playback = {version: number; title: string; fps: number; width: number; height: number; durationFrames: number; fadeInFrames?: number; fadeOutFrames?: number; clips: PlaybackClip[]};
 export type CompositionProps = {projection: Playback; motion: boolean; captions: boolean};
@@ -26,6 +33,28 @@ function wipe(frame: number, start: number, end: number, len = 20): number {
 }
 /** A left-to-right crop reveal, the way broadcast lower thirds wipe on and off. */
 const reveal = (amount: number): React.CSSProperties => ({clipPath: `inset(0 ${(1 - amount) * 100}% 0 0)`});
+
+const HEADING: React.CSSProperties = {fontSize:16,letterSpacing:4,textTransform:'uppercase',color:'#d9b071',marginBottom:22};
+
+/**
+ * One section of the rolling credits. Items sit on a centre line, film style: what it is (year and title) to the
+ * left, who made it to the right, so long credits stay two short columns instead of one wrapped line.
+ */
+function CreditRollSection({section}: {section: CreditSection}) {
+  return <div style={{marginBottom:64}}>
+    <div style={HEADING}>{section.heading}</div>
+    {(section.groups ?? []).map((group, i) => <div key={i} style={{marginBottom:30}}>
+      {group.name && <div style={{fontFamily:'Georgia, serif',fontSize:27,color:'#fffaf1',marginBottom:8}}>{group.name}</div>}
+      {group.items.map((item, j) => item.by
+        ? <div key={j} style={{display:'grid',gridTemplateColumns:'1fr 1fr',columnGap:28,fontSize:21,lineHeight:1.55}}>
+            <div style={{textAlign:'right',color:'#e5dfd5'}}>{item.when && <span style={{color:'#a99f8f',marginRight:12}}>{item.when}</span>}{item.title}</div>
+            <div style={{textAlign:'left',color:'#bfb6a8',fontStyle:'italic'}}>{item.by}</div>
+          </div>
+        : <div key={j} style={{fontSize:21,lineHeight:1.55,color:'#e5dfd5'}}>{item.when && <span style={{color:'#a99f8f',marginRight:12}}>{item.when}</span>}{item.title}</div>)}
+    </div>)}
+    {(section.lines ?? []).map((line, i) => <div key={i} style={{fontSize:19,lineHeight:1.5,color:'#d8d1c5',maxWidth:'64%',margin:'0 auto 10px'}}>{line}</div>)}
+  </div>;
+}
 
 function Visual({clip, fps, motion, captions, level}: {clip: PlaybackClip; fps: number; motion: boolean; captions: boolean; level: number}) {
   const frame = useCurrentFrame();
@@ -89,10 +118,11 @@ function Visual({clip, fps, motion, captions, level}: {clip: PlaybackClip; fps: 
     <div data-otio-credits style={{position:'absolute',left:0,right:0,top:`${(1-progress)*100}%`,transform:`translateY(-${progress*100}%)`,textAlign:'center',color:'#fffaf1'}}>
       <div style={{fontSize:16,letterSpacing:4,textTransform:'uppercase',color:'#d9b071'}}>{clip.eyebrow}</div>
       <div style={{fontFamily:'Georgia, serif',fontSize:56,margin:'14px 0 60px'}}>{clip.name}</div>
-      {clip.caption.split(/\n\s*\n/).map((section, i) => {
+      {clip.roll ? clip.roll.map((section, i) => <CreditRollSection key={i} section={section}/>)
+        : clip.caption.split(/\n\s*\n/).map((section, i) => {
         const [heading, ...lines] = section.split('\n');
         return <div key={i} style={{marginBottom:56}}>
-          <div style={{fontSize:16,letterSpacing:4,textTransform:'uppercase',color:'#d9b071',marginBottom:16}}>{heading}</div>
+          <div style={HEADING}>{heading}</div>
           {lines.map((line, j) => <div key={j} style={{fontSize:24,lineHeight:1.6,color:'#e5dfd5'}}>{line}</div>)}
         </div>;
       })}
