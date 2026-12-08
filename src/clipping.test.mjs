@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {cameraAt, marked, shots, between} from './clipping.ts';
+import {cameraAt, marked, shots, between, pullQuote} from './clipping.ts';
 
 const clip = {
   width: 947, height: 853,
@@ -40,4 +40,10 @@ test('each quote line is marked while it is read', () => {
   assert.deepEqual(marked(clip, 14), [0, 0]);
   assert.deepEqual(marked(clip, 15.6), [1, 0]);
   assert.deepEqual(marked(clip, 20), [1, 1]);
+});
+
+test("a speaker's own words, credit and portrait take the pull quote", () => {
+  const speaker = {quote: 'In my judgment every year\'s delay', attribution: 'Gov. William M. Stone, January 14, 1868', portrait: 'https://example.org/stone.gif', at: 19, end: 26};
+  assert.deepEqual(pullQuote({...clip, speaker}), {quote: speaker.quote, attribution: speaker.attribution, portrait: speaker.portrait});
+  assert.deepEqual(pullQuote(clip), {quote: clip.quote, attribution: clip.attribution, portrait: null});
 });

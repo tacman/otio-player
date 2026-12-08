@@ -10,10 +10,13 @@
 export type Box = [number, number, number, number];
 /** A quote line: its box, and when the narrator starts and finishes reading it. */
 export type QuoteLine = {box: Box; start: number; end: number};
+/** Someone quoted in their own voice: their words and credit, with a portrait if there is one, while they speak. */
+export type Speaker = {quote: string; attribution: string; portrait: string | null; at: number; end: number};
 export type Clipping = {
   width: number; height: number;
   headline: Box[]; headlineAt: number | null;
   lines: QuoteLine[]; quote: string; pullAt: number; attribution: string;
+  speaker?: Speaker | null;
 };
 /** Point of the image at the frame's focus (x, y), the frame point it sits on (cx, cy), and scale. */
 export type Camera = {x: number; y: number; cx: number; cy: number; s: number};
@@ -77,4 +80,9 @@ export function marked(c: Clipping, t: number): number[] {
 /** The CSS transform that puts the camera's focus on its frame point (transform-origin 0 0). */
 export function transform(cam: Camera): string {
   return `translate(${cam.cx - cam.s * cam.x}px, ${cam.cy - cam.s * cam.y}px) scale(${cam.s})`;
+}
+
+/** What the pull-quote panel shows: the speaker's own words once they speak, else the clipping's quote. */
+export function pullQuote(c: Clipping): {quote: string; attribution: string; portrait: string | null} {
+  return c.speaker ? {quote: c.speaker.quote, attribution: c.speaker.attribution, portrait: c.speaker.portrait} : {quote: c.quote, attribution: c.attribution, portrait: null};
 }

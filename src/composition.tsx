@@ -1,7 +1,7 @@
 /** OTIO playback composition (Remotion). The browser player and the MP4 renderer both mount this. */
 import {fadeLevel} from './fade';
 import {subtitleAt, subtitleChunks} from './subtitles';
-import {type Clipping, cameraAt, marked, transform} from './clipping';
+import {type Clipping, cameraAt, marked, pullQuote, transform} from './clipping';
 import React from 'react';
 import {AbsoluteFill, Easing, Img, Sequence, interpolate, Html5Audio as Audio, Html5Video as Video, useCurrentFrame, useVideoConfig} from 'remotion';
 
@@ -142,6 +142,7 @@ function ClippingVisual({clip, clipping: c, fps, captions, opacity, progress}: {
   const quoteStart = c.lines.length ? c.lines[0].start : Infinity;
   const dim = interpolate(t, [quoteStart, quoteStart + 0.8], [0, 0.55], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'});
   const pull = interpolate(t, [c.pullAt, c.pullAt + 1], [0, 1], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: EASE});
+  const panel = pullQuote(c);
   return <AbsoluteFill style={{background: PAPER, opacity, overflow: 'hidden'}}>
     <div data-otio-clipping={clip.id} style={{position: 'absolute', left: 0, top: 0, width: c.width, height: c.height, transformOrigin: '0 0', transform: transform(cam), boxShadow: '0 18px 50px rgba(0,0,0,.6)'}}>
       <Img src={clip.url} style={{display: 'block', width: c.width, height: c.height}}/>
@@ -155,9 +156,11 @@ function ClippingVisual({clip, clipping: c, fps, captions, opacity, progress}: {
       })}
     </div>
     {c.lines.length > 0 && <div data-otio-pull-quote style={{position: 'absolute', left: 0.59 * W, top: '50%', width: 0.35 * W, opacity: pull, transform: `translateY(calc(-50% + ${(1 - pull) * 16}px))`, color: '#fffaf1'}}>
-      <div style={{width: 48, height: 3, background: GOLD, marginBottom: 22}}/>
-      <div style={{fontFamily: 'Georgia, serif', fontSize: c.quote.length > 90 ? 32 : 40, lineHeight: 1.22}}>{'\u201c' + c.quote + '\u201d'}</div>
-      {c.attribution && <div style={{fontSize: 15, letterSpacing: 1.5, textTransform: 'uppercase', color: GOLD, marginTop: 22}}>{c.attribution}</div>}
+      {panel.portrait
+        ? <Img data-otio-portrait src={panel.portrait} style={{display: 'block', height: 0.25 * H, width: 'auto', marginBottom: 22, border: `3px solid ${GOLD}`, boxShadow: '0 10px 30px rgba(0,0,0,.55)', filter: 'grayscale(.2) contrast(1.05)'}}/>
+        : <div style={{width: 48, height: 3, background: GOLD, marginBottom: 22}}/>}
+      <div style={{fontFamily: 'Georgia, serif', fontSize: panel.quote.length > 90 ? 32 : 40, lineHeight: 1.22}}>{'\u201c' + panel.quote + '\u201d'}</div>
+      {panel.attribution && <div style={{fontSize: 15, letterSpacing: 1.5, textTransform: 'uppercase', color: GOLD, marginTop: 22}}>{panel.attribution}</div>}
     </div>}
     {captions && clip.caption && t < quoteStart && <div data-otio-cc style={{position: 'absolute', left: '10%', right: '10%', bottom: 36, textAlign: 'center'}}>
       <span style={{background: 'rgba(0,0,0,.82)', color: '#fff', font: '500 30px/1.5 Arial, Helvetica, sans-serif', padding: '3px 12px', boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone'}}>{subtitleAt(subtitleChunks(clip.caption), progress)}</span>
