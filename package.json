@@ -1,6 +1,6 @@
 {
   "name": "@tacman1123/otio-player",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Browser player for OpenTimelineIO playback projections (photos, narration, captions, speed control), built on Remotion; plus an otio-render CLI that renders the same composition to MP4.",
   "type": "module",
   "main": "dist/player.js",

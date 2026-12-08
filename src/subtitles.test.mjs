@@ -22,3 +22,12 @@ test('a short clause rides with the next one', () => {
   const chunks = subtitleChunks('Inside, Mayor Thomas Doyle faced more than 1,400 seats and opened the newest stage with Fashion, a comedy.');
   assert.ok(!chunks.includes('Inside,'), chunks.join(' | '));
 });
+
+test('timed cues: each shows from its start until the next one starts, the last a moment past its end', async () => {
+  const {cueAt} = await import('./subtitles.ts');
+  const cues = [{text: 'One.', start: 0.8, end: 2.0}, {text: 'Two.', start: 2.4, end: 4.0}];
+  assert.equal(cueAt(cues, 0.5), '');
+  assert.equal(cueAt(cues, 2.2), 'One.', 'held through the pause');
+  assert.equal(cueAt(cues, 4.3), 'Two.');
+  assert.equal(cueAt(cues, 4.7), '');
+});

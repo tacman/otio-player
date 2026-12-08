@@ -32,3 +32,18 @@ export function subtitleAt(chunks: string[], progress: number): string {
   }
   return chunks[chunks.length - 1] ?? '';
 }
+
+export type Cue = {text: string; start: number; end: number};
+
+/**
+ * The timed cue showing at `t` seconds into the clip: from its start until the next one starts (so the text
+ * does not flicker off in the pauses between sentences), the last until a moment after it ends.
+ */
+export function cueAt(cues: Cue[], t: number): string {
+  let shown = '';
+  for (let i = 0; i < cues.length; i++) {
+    const next = cues[i + 1];
+    if (t >= cues[i].start && (next ? t < next.start : t < cues[i].end + 0.6)) shown = cues[i].text;
+  }
+  return shown;
+}

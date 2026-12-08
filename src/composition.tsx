@@ -1,6 +1,6 @@
 /** OTIO playback composition (Remotion). The browser player and the MP4 renderer both mount this. */
 import {fadeLevel} from './fade';
-import {subtitleAt, subtitleChunks} from './subtitles';
+import {type Cue, cueAt, subtitleAt, subtitleChunks} from './subtitles';
 import {type Clipping, cameraAt, marked, pullAt, pullQuote, transform} from './clipping';
 import React from 'react';
 import {AbsoluteFill, Easing, Img, Sequence, interpolate, Html5Audio as Audio, Html5Video as Video, useCurrentFrame, useVideoConfig} from 'remotion';
@@ -14,6 +14,8 @@ export type PlaybackClip = {
   clipping?: Clipping | null;
   /** For the `credits` layout: the roll in sections; without it the caption's text sections are shown. */
   roll?: CreditSection[] | null;
+  /** Closed captions timed in seconds of the clip; without them the caption is split evenly over the clip. */
+  cues?: Cue[] | null;
   fadeInFrames?: number; fadeOutFrames?: number;
   motion: {fromScale: number; toScale: number; fromX: number; toX: number; fromY: number; toY: number};
 };
@@ -26,6 +28,21 @@ export type Playback = {version: number; title: string; fps: number; width: numb
 export type CompositionProps = {projection: Playback; motion: boolean; captions: boolean};
 
 const EASE = Easing.bezier(0.65, 0, 0.35, 1);
+
+/** The subtitle at `t` seconds into the clip (or `progress` 0–1 through it when the clip has no timed cues). */
+function subtitle(clip: PlaybackClip, t: number, progress: number): string {
+  return clip.cues?.length ? cueAt(clip.cues, t) : subtitleAt(subtitleChunks(clip.caption), progress);
+}
+
+/** A speaker's credit, " | " between lines: who, when, and an _italic_ note ("_simulated voice_"). */
+function Attribution({text}: {text: string}) {
+  return <div style={{marginTop: 22}}>{text.split(/\s*\|\s*/).map((line, i) => {
+    const note = /^_(.+)_$/.exec(line);
+    return note
+      ? <div key={i} style={{fontSize: 16, fontStyle: 'italic', color: '#cfc6b8', marginTop: 6}}>{note[1]}</div>
+      : <div key={i} style={{fontSize: i === 0 ? 17 : 15, letterSpacing: 1.5, textTransform: 'uppercase', color: i === 0 ? '#d9b071' : '#e5dfd5', marginTop: i === 0 ? 0 : 6}}>{line}</div>;
+  })}</div>;
+}
 /** 0→1→0 envelope: in over [start, start+len], out over [end-len, end] (frames, clip-relative). */
 function wipe(frame: number, start: number, end: number, len = 20): number {
   if (end - start <= 2 * len) return frame >= start && frame < end ? 1 : 0;
@@ -150,7 +167,7 @@ function Visual({clip, fps, motion, captions, level}: {clip: PlaybackClip; fps: 
     {/* Closed captions: the narration as subtitles, white on a solid box so they read on any picture. */}
     {/* While a lower third is up, captions move to the top of the frame, as broadcasters do. */}
     {captions && !title && !credits && clip.caption && <div data-otio-cc style={{position:'absolute',left:'10%',right:'10%',...(lowerOn ? {top:36} : {bottom:36}),textAlign:'center'}}>
-      <span style={{background:'rgba(0,0,0,.82)',color:'#fff',font:'500 30px/1.5 Arial, Helvetica, sans-serif',padding:'3px 12px',boxDecorationBreak:'clone',WebkitBoxDecorationBreak:'clone'}}>{subtitleAt(subtitleChunks(clip.caption), progress)}</span>
+      <span style={{background:'rgba(0,0,0,.82)',color:'#fff',font:'500 30px/1.5 Arial, Helvetica, sans-serif',padding:'3px 12px',boxDecorationBreak:'clone',WebkitBoxDecorationBreak:'clone'}}>{subtitle(clip, frame / fps, progress)}</span>
     </div>}
     {!credits && clip.credit && <div data-otio-credit style={{position:'absolute',bottom:22,right:36,color:'#e5dfd5',fontSize:15,letterSpacing:1,textShadow:'0 1px 3px rgba(0,0,0,.8)'}}>{clip.credit}</div>}
   </AbsoluteFill>;
@@ -191,10 +208,10 @@ function ClippingVisual({clip, clipping: c, fps, captions, opacity, progress}: {
         ? <Img data-otio-portrait src={panel.portrait} style={{display: 'block', height: 0.25 * H, width: 'auto', marginBottom: 22, border: `3px solid ${GOLD}`, boxShadow: '0 10px 30px rgba(0,0,0,.55)', filter: 'grayscale(.2) contrast(1.05)'}}/>
         : <div style={{width: 48, height: 3, background: GOLD, marginBottom: 22}}/>}
       <div style={{fontFamily: 'Georgia, serif', fontSize: panel.quote.length > 90 ? 32 : 40, lineHeight: 1.22}}>{'\u201c' + panel.quote + '\u201d'}</div>
-      {panel.attribution && <div style={{fontSize: 15, letterSpacing: 1.5, textTransform: 'uppercase', color: GOLD, marginTop: 22}}>{panel.attribution}</div>}
+      {panel.attribution && <Attribution text={panel.attribution}/>}
     </div>}
-    {captions && clip.caption && t < quoteStart && <div data-otio-cc style={{position: 'absolute', left: '10%', right: '10%', bottom: 36, textAlign: 'center'}}>
-      <span style={{background: 'rgba(0,0,0,.82)', color: '#fff', font: '500 30px/1.5 Arial, Helvetica, sans-serif', padding: '3px 12px', boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone'}}>{subtitleAt(subtitleChunks(clip.caption), progress)}</span>
+    {captions && clip.caption && (clip.cues?.length ? !(c.speaker && t >= c.speaker.at && t < c.speaker.end) : t < quoteStart) && <div data-otio-cc style={{position: 'absolute', left: '10%', right: '10%', bottom: 36, textAlign: 'center'}}>
+      <span style={{background: 'rgba(0,0,0,.82)', color: '#fff', font: '500 30px/1.5 Arial, Helvetica, sans-serif', padding: '3px 12px', boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone'}}>{subtitle(clip, t, progress)}</span>
     </div>}
     {clip.credit && <div data-otio-credit style={{position: 'absolute', top: 22, right: 36, color: '#e5dfd5', fontSize: 15, letterSpacing: 1, textShadow: '0 1px 3px rgba(0,0,0,.8)'}}>{clip.credit}</div>}
   </AbsoluteFill>;
