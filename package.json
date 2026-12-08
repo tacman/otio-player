@@ -1,6 +1,6 @@
 {
   "name": "@tacman1123/otio-player",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Browser player for OpenTimelineIO playback projections (photos, narration, captions, speed control), built on Remotion; plus an otio-render CLI that renders the same composition to MP4.",
   "type": "module",
   "main": "dist/player.js",
@@ -12,7 +12,13 @@
   "bin": {
     "otio-render": "render.mjs"
   },
-  "files": ["dist", "src", "render.mjs", "README.md", "LICENSE"],
+  "files": [
+    "dist",
+    "src",
+    "render.mjs",
+    "README.md",
+    "LICENSE"
+  ],
   "sideEffects": false,
   "scripts": {
     "build": "esbuild src/player.tsx --bundle --format=esm --minify --legal-comments=linked --define:process.env.NODE_ENV=\\\"production\\\" --outfile=dist/player.js",
@@ -34,7 +40,18 @@
     "esbuild": "0.28.2",
     "typescript": "7.0.2"
   },
-  "repository": {"type": "git", "url": "git+https://github.com/tacman/otio-player.git"},
-  "keywords": ["opentimelineio", "otio", "remotion", "player", "captions", "symfony", "importmap"],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tacman/otio-player.git"
+  },
+  "keywords": [
+    "opentimelineio",
+    "otio",
+    "remotion",
+    "player",
+    "captions",
+    "symfony",
+    "importmap"
+  ],
   "license": "MIT"
 }
