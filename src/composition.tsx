@@ -153,10 +153,7 @@ function Visual({clip, fps, motion, captions, level}: {clip: PlaybackClip; fps: 
       <div style={{width:64,height:3,background:'#d9b071',margin:'30px auto',...reveal(titleIn(1.6))}}/>
       {captions && <div style={{fontSize:26,lineHeight:1.45,maxWidth:880,color:'#e5dfd5',opacity:titleIn(2.0)}}>{clip.caption}</div>}
     </AbsoluteFill>
-    </> : lower ? <div data-otio-lower-third style={{position:'absolute',left:64,bottom:64,display:'flex',flexDirection:'column',alignItems:'flex-start'}}>
-      {clip.eyebrow && <div style={{background:'#d9b071',color:'#14181c',font:'700 17px/1 Arial, Helvetica, sans-serif',letterSpacing:2,padding:'8px 14px',...reveal(lowerIn(4))}}>{clip.eyebrow}</div>}
-      <div style={{background:'rgba(14,18,22,.9)',color:'#fffaf1',fontFamily:'Georgia, serif',fontSize:34,lineHeight:1,padding:'14px 18px',whiteSpace:'nowrap',...reveal(lowerIn(0))}}>{clip.name}</div>
-    </div> : <>
+    </> : lower ? <LowerThird tag={clip.eyebrow} text={clip.credit || clip.name} wipeIn={lowerIn}/> : <>
     <AbsoluteFill style={{background: 'linear-gradient(180deg, rgba(4,9,15,.18), transparent 36%, rgba(4,9,15,.75))', pointerEvents: 'none'}}/>
     {clip.eyebrow && <div data-otio-eyebrow style={{position:'absolute',top:40,right:48,maxWidth:640,textAlign:'right',color:'#f6ede0',fontSize:18,fontWeight:600,letterSpacing:2,textShadow:'0 1px 4px rgba(0,0,0,.85)'}}>{clip.eyebrow}</div>}
     <div style={{position:'absolute',bottom:150,left:60,right:60,color:'#fffaf1'}}>
@@ -169,7 +166,6 @@ function Visual({clip, fps, motion, captions, level}: {clip: PlaybackClip; fps: 
     {captions && !title && !credits && clip.caption && <div data-otio-cc style={{position:'absolute',left:'10%',right:'10%',...(lowerOn ? {top:36} : {bottom:36}),textAlign:'center'}}>
       <span style={{background:'rgba(0,0,0,.82)',color:'#fff',font:'500 30px/1.5 Arial, Helvetica, sans-serif',padding:'3px 12px',boxDecorationBreak:'clone',WebkitBoxDecorationBreak:'clone'}}>{subtitle(clip, frame / fps, progress)}</span>
     </div>}
-    {!credits && clip.credit && <Credit text={clip.credit}/>}
   </AbsoluteFill>;
 }
 
@@ -210,10 +206,10 @@ function ClippingVisual({clip, clipping: c, fps, captions, opacity, progress}: {
       <div style={{fontFamily: 'Georgia, serif', fontSize: panel.quote.length > 90 ? 32 : 40, lineHeight: 1.22}}>{'\u201c' + panel.quote + '\u201d'}</div>
       {panel.attribution && <Attribution text={panel.attribution}/>}
     </div>}
-    {captions && clip.caption && (clip.cues?.length ? !(c.speaker && t >= c.speaker.at && t < c.speaker.end) : t < quoteStart) && <div data-otio-cc style={{position: 'absolute', left: '10%', right: '10%', bottom: 36, textAlign: 'center'}}>
+    {captions && clip.caption && (clip.cues?.length ? !(c.speaker && t >= c.speaker.at && t < c.speaker.end) : t < quoteStart) && <div data-otio-cc style={{position: 'absolute', left: '10%', right: '10%', ...(t < LOWER_THIRD_SECONDS && (clip.credit || clip.eyebrow) ? {top: 36} : {bottom: 36}), textAlign: 'center'}}>
       <span style={{background: 'rgba(0,0,0,.82)', color: '#fff', font: '500 30px/1.5 Arial, Helvetica, sans-serif', padding: '3px 12px', boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone'}}>{subtitle(clip, t, progress)}</span>
     </div>}
-    {clip.credit && <Credit text={clip.credit}/>}
+    {(clip.credit || clip.eyebrow) && t < LOWER_THIRD_SECONDS && <LowerThird tag={clip.eyebrow} text={clip.credit || clip.name} wipeIn={(delay) => wipe(frame, 8 + delay, Math.round(LOWER_THIRD_SECONDS * fps) - delay)}/>}
   </AbsoluteFill>;
 }
 
@@ -232,10 +228,17 @@ export function Composition({projection, motion, captions}: CompositionProps) {
   </AbsoluteFill>;
 }
 
+/** How long a clipping's lower third (its date and source) stays up, like a photo's. */
+const LOWER_THIRD_SECONDS = 5.5;
+
 /**
- * A picture's source and date, as a documentary credits it: small, bottom left, below the subtitles, on a faint
- * dark backing so it reads on snow as well as on shadow.
+ * The lower third: a gold tag over a dark name plate, bottom left, wiped in and out. On a photo or a newspaper page
+ * the tag is its date and the plate its source ("Jan. 1940" over "Arthur Rothstein, FSA"); without a credit the
+ * plate names the scene.
  */
-function Credit({text}: {text: string}) {
-  return <div data-otio-credit style={{position: 'absolute', bottom: 10, left: 24, maxWidth: '70%', background: 'rgba(0,0,0,.55)', color: '#f1ece3', font: '500 15px/1.3 Arial, Helvetica, sans-serif', letterSpacing: .4, padding: '3px 9px', borderRadius: 2}}>{text}</div>;
+function LowerThird({tag, text, wipeIn}: {tag: string; text: string; wipeIn: (delay: number) => number}) {
+  return <div data-otio-lower-third style={{position: 'absolute', left: 64, bottom: 64, display: 'flex', flexDirection: 'column', alignItems: 'flex-start'}}>
+    {tag && <div style={{background: '#d9b071', color: '#14181c', font: '700 17px/1 Arial, Helvetica, sans-serif', letterSpacing: 2, padding: '8px 14px', ...reveal(wipeIn(4))}}>{tag}</div>}
+    <div data-otio-credit style={{background: 'rgba(14,18,22,.9)', color: '#fffaf1', fontFamily: 'Georgia, serif', fontSize: 34, lineHeight: 1, padding: '14px 18px', whiteSpace: 'nowrap', ...reveal(wipeIn(0))}}>{text}</div>
+  </div>;
 }
