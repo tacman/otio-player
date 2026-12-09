@@ -169,7 +169,7 @@ function Visual({clip, fps, motion, captions, level}: {clip: PlaybackClip; fps: 
     {captions && !title && !credits && clip.caption && <div data-otio-cc style={{position:'absolute',left:'10%',right:'10%',...(lowerOn ? {top:36} : {bottom:36}),textAlign:'center'}}>
       <span style={{background:'rgba(0,0,0,.82)',color:'#fff',font:'500 30px/1.5 Arial, Helvetica, sans-serif',padding:'3px 12px',boxDecorationBreak:'clone',WebkitBoxDecorationBreak:'clone'}}>{subtitle(clip, frame / fps, progress)}</span>
     </div>}
-    {!credits && clip.credit && <div data-otio-credit style={{position:'absolute',bottom:22,right:36,color:'#e5dfd5',fontSize:15,letterSpacing:1,textShadow:'0 1px 3px rgba(0,0,0,.8)'}}>{clip.credit}</div>}
+    {!credits && clip.credit && <Credit text={clip.credit}/>}
   </AbsoluteFill>;
 }
 
@@ -213,7 +213,7 @@ function ClippingVisual({clip, clipping: c, fps, captions, opacity, progress}: {
     {captions && clip.caption && (clip.cues?.length ? !(c.speaker && t >= c.speaker.at && t < c.speaker.end) : t < quoteStart) && <div data-otio-cc style={{position: 'absolute', left: '10%', right: '10%', bottom: 36, textAlign: 'center'}}>
       <span style={{background: 'rgba(0,0,0,.82)', color: '#fff', font: '500 30px/1.5 Arial, Helvetica, sans-serif', padding: '3px 12px', boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone'}}>{subtitle(clip, t, progress)}</span>
     </div>}
-    {clip.credit && <div data-otio-credit style={{position: 'absolute', top: 22, right: 36, color: '#e5dfd5', fontSize: 15, letterSpacing: 1, textShadow: '0 1px 3px rgba(0,0,0,.8)'}}>{clip.credit}</div>}
+    {clip.credit && <Credit text={clip.credit}/>}
   </AbsoluteFill>;
 }
 
@@ -230,4 +230,12 @@ export function Composition({projection, motion, captions}: CompositionProps) {
     </Sequence>)}
     </AbsoluteFill>
   </AbsoluteFill>;
+}
+
+/**
+ * A picture's source and date, as a documentary credits it: small, bottom left, below the subtitles, on a faint
+ * dark backing so it reads on snow as well as on shadow.
+ */
+function Credit({text}: {text: string}) {
+  return <div data-otio-credit style={{position: 'absolute', bottom: 10, left: 24, maxWidth: '70%', background: 'rgba(0,0,0,.55)', color: '#f1ece3', font: '500 15px/1.3 Arial, Helvetica, sans-serif', letterSpacing: .4, padding: '3px 9px', borderRadius: 2}}>{text}</div>;
 }
