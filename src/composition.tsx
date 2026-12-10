@@ -9,6 +9,8 @@ export type PlaybackClip = {
   id: string; assetId: string; name: string; kind: 'image' | 'audio' | 'video'; url: string;
   startFrame: number; durationFrames: number; sourceStartSeconds: number; layer: number;
   gain: number; muted: boolean; layout: 'editorial' | 'lower-third' | 'title' | 'credits' | 'chat' | 'clipping'; caption: string; eyebrow: string; credit: string;
+  /** A drawing made after this picture: the clip opens on the picture, then dissolves to the drawing. */
+  drawn?: string | null;
   chat?: {previous?: {speaker: string; text: string}; outgoing?: boolean; time?: string};
   /** For the `clipping` layout: headline and quote boxes on the image, timed to the narration. */
   clipping?: Clipping | null;
@@ -93,6 +95,12 @@ function Visual({clip, fps, motion, captions, level}: {clip: PlaybackClip; fps: 
   const pace = Math.min(1, clip.durationFrames / (5 * fps));
   const titleIn = (seconds: number) => wipe(frame, Math.round(seconds * fps * pace), clip.durationFrames - Math.round(1.6 * fps * pace), Math.max(1, Math.round(0.7 * fps * pace)));
   const imageStyle: React.CSSProperties = {width: '100%', height: '100%', objectFit: 'cover', objectPosition: `${x}% ${y}%`, transform: `scale(${scale})`, transformOrigin: `${x}% ${y}%`};
+  // A picture with a drawing made after it opens on the picture as printed, then dissolves to the drawing, under
+  // the same camera move; the credit line turns from "source:" to "drawing after" halfway through.
+  const drawnAt = Math.min(DRAWN_AT_SECONDS, (clip.durationFrames / fps) * 0.3) * fps;
+  const drawnLevel = clip.drawn && clip.kind === 'image'
+    ? interpolate(frame, [drawnAt, drawnAt + DRAWN_FADE_SECONDS * fps], [0, 1], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp'})
+    : 0;
   if (clip.layout === 'clipping' && clip.clipping && clip.kind === 'image') {
     return <ClippingVisual clip={clip} clipping={clip.clipping} fps={fps} captions={captions} opacity={opacity} progress={progress}/>;
   }
@@ -128,7 +136,10 @@ function Visual({clip, fps, motion, captions, level}: {clip: PlaybackClip; fps: 
   }
   return <AbsoluteFill style={{background: 'transparent', opacity, overflow: 'hidden'}}>
     {clip.kind === 'image'
-      ? <Img src={clip.url} style={imageStyle} data-otio-visual={clip.id}/>
+      ? <>
+        <Img src={clip.url} style={imageStyle} data-otio-visual={clip.id}/>
+        {clip.drawn && <Img src={clip.drawn} data-otio-drawn style={{...imageStyle, position: 'absolute', left: 0, top: 0, opacity: drawnLevel}}/>}
+      </>
       : <Video src={clip.url} preload="metadata" trimBefore={Math.round(clip.sourceStartSeconds * fps)} muted={clip.muted} volume={clip.gain * level} style={imageStyle}/>}
     {credits ? <>
     <AbsoluteFill style={{background:'rgba(4,9,15,.86)', pointerEvents:'none'}}/>
@@ -153,7 +164,7 @@ function Visual({clip, fps, motion, captions, level}: {clip: PlaybackClip; fps: 
       <div style={{width:64,height:3,background:'#d9b071',margin:'30px auto',...reveal(titleIn(1.6))}}/>
       {captions && <div style={{fontSize:26,lineHeight:1.45,maxWidth:880,color:'#e5dfd5',opacity:titleIn(2.0)}}>{clip.caption}</div>}
     </AbsoluteFill>
-    </> : lower ? <LowerThird tag={clip.eyebrow} text={clip.credit || clip.name} wipeIn={lowerIn}/> : <>
+    </> : lower ? <LowerThird date={clip.eyebrow ?? ''} credit={clip.credit ?? ''} label={drawnLevel > 0.5 ? 'drawing after' : 'source:'} wipeIn={lowerIn}/> : <>
     <AbsoluteFill style={{background: 'linear-gradient(180deg, rgba(4,9,15,.18), transparent 36%, rgba(4,9,15,.75))', pointerEvents: 'none'}}/>
     {clip.eyebrow && <div data-otio-eyebrow style={{position:'absolute',top:40,right:48,maxWidth:640,textAlign:'right',color:'#f6ede0',fontSize:18,fontWeight:600,letterSpacing:2,textShadow:'0 1px 4px rgba(0,0,0,.85)'}}>{clip.eyebrow}</div>}
     <div style={{position:'absolute',bottom:150,left:60,right:60,color:'#fffaf1'}}>
@@ -209,7 +220,7 @@ function ClippingVisual({clip, clipping: c, fps, captions, opacity, progress}: {
     {captions && clip.caption && (clip.cues?.length ? !(c.speaker && t >= c.speaker.at && t < c.speaker.end) : t < quoteStart) && <div data-otio-cc style={{position: 'absolute', left: '10%', right: '10%', ...(t < LOWER_THIRD_SECONDS && (clip.credit || clip.eyebrow) ? {top: 36} : {bottom: 36}), textAlign: 'center'}}>
       <span style={{background: 'rgba(0,0,0,.82)', color: '#fff', font: '500 30px/1.5 Arial, Helvetica, sans-serif', padding: '3px 12px', boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone'}}>{subtitle(clip, t, progress)}</span>
     </div>}
-    {(clip.credit || clip.eyebrow) && t < LOWER_THIRD_SECONDS && <LowerThird tag={clip.eyebrow} text={clip.credit || clip.name} wipeIn={(delay) => wipe(frame, 8 + delay, Math.round(LOWER_THIRD_SECONDS * fps) - delay)}/>}
+    {(clip.credit || clip.eyebrow) && t < LOWER_THIRD_SECONDS && <LowerThird date={clip.eyebrow ?? ''} credit={clip.credit ?? ''} wipeIn={(delay) => wipe(frame, 8 + delay, Math.round(LOWER_THIRD_SECONDS * fps) - delay)}/>}
   </AbsoluteFill>;
 }
 
@@ -230,15 +241,20 @@ export function Composition({projection, motion, captions}: CompositionProps) {
 
 /** How long a clipping's lower third (its date and source) stays up, like a photo's. */
 const LOWER_THIRD_SECONDS = 5.5;
+/** A picture with a drawing: seconds on the scan before the dissolve, and the dissolve's length. */
+const DRAWN_AT_SECONDS = 2;
+const DRAWN_FADE_SECONDS = 1.5;
 
 /**
- * The lower third: a gold tag over a dark name plate, bottom left, wiped in and out. On a photo or a newspaper page
- * the tag is its date and the plate its source ("Jan. 1940" over "Arthur Rothstein, FSA"); without a credit the
- * plate names the scene.
+ * The lower third: a small italic credit line, bottom left, wiped in and out. It says where a picture comes from,
+ * not who is in it: "source: Arthur Rothstein, FSA, Jan. 1940". Without a credit, just the date if there is one.
  */
-function LowerThird({tag, text, wipeIn}: {tag: string; text: string; wipeIn: (delay: number) => number}) {
-  return <div data-otio-lower-third style={{position: 'absolute', left: 64, bottom: 64, display: 'flex', flexDirection: 'column', alignItems: 'flex-start'}}>
-    {tag && <div style={{background: '#d9b071', color: '#14181c', font: '700 17px/1 Arial, Helvetica, sans-serif', letterSpacing: 2, padding: '8px 14px', ...reveal(wipeIn(4))}}>{tag}</div>}
-    <div data-otio-credit style={{background: 'rgba(14,18,22,.9)', color: '#fffaf1', fontFamily: 'Georgia, serif', fontSize: 34, lineHeight: 1, padding: '14px 18px', whiteSpace: 'nowrap', ...reveal(wipeIn(0))}}>{text}</div>
+function LowerThird({date, credit, label = 'source:', wipeIn}: {date: string; credit: string; label?: string; wipeIn: (delay: number) => number}) {
+  const text = [credit, date].filter(Boolean).join(', ');
+  if (!text) return null;
+  return <div data-otio-lower-third style={{position: 'absolute', left: 64, bottom: 56}}>
+    <div data-otio-credit style={{background: 'rgba(10,12,14,.62)', color: '#efe7d8', fontFamily: 'Georgia, serif', fontStyle: 'italic', fontSize: 22, lineHeight: 1.2, letterSpacing: 0.3, padding: '6px 12px', whiteSpace: 'nowrap', ...reveal(wipeIn(0))}}>
+      {credit && <span style={{color: '#b9ae9b'}}>{label} </span>}{text}
+    </div>
   </div>;
 }
