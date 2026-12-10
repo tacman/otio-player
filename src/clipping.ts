@@ -21,8 +21,10 @@ export type Clipping = {
 /** Point of the image at the frame's focus (x, y), the frame point it sits on (cx, cy), and scale. */
 export type Camera = {x: number; y: number; cx: number; cy: number; s: number};
 
-/** Seconds a camera move takes; it is timed to arrive as the words it shows are spoken. */
+/** Shortest and longest camera move, in seconds. A move arrives as the words it shows are spoken, and uses the
+ * whole lead-in up to the longest, so the page never sits still and then lurches. */
 export const GLIDE = 2.2;
+export const MAX_GLIDE = 6;
 
 export function union(boxes: Box[]): Box {
   const x0 = Math.min(...boxes.map(b => b[0])), y0 = Math.min(...boxes.map(b => b[1]));
@@ -45,7 +47,8 @@ export function shots(c: Clipping, W: number, H: number): {article: Camera; head
   return {article, headline, quote};
 }
 
-const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+// Sine in-out: soft at both ends and no steep middle, which a cubic gives a long move.
+const ease = (t: number) => (1 - Math.cos(Math.PI * t)) / 2;
 
 /** Moves between framings: focus and frame point move together, scale geometrically, so the camera glides straight. */
 export function between(a: Camera, b: Camera, k: number): Camera {
@@ -62,7 +65,7 @@ export function cameraAt(c: Clipping, W: number, H: number, t: number): Camera {
   if (c.lines.length) stops.push({at: c.lines[0].start, cam: quote});
   let cam = article, free = 0.3;
   for (const stop of stops) {
-    const start = Math.max(free, stop.at - GLIDE);
+    const start = Math.max(free, Math.min(stop.at - GLIDE, Math.max(free, stop.at - MAX_GLIDE)));
     const end = Math.max(start + 0.8, stop.at);
     if (t < start) return cam;
     if (t < end) return between(cam, stop.cam, (t - start) / (end - start));

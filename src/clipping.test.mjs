@@ -20,14 +20,25 @@ test('the camera holds the whole article, then arrives on the headline and the q
 test('a glide moves focus and scale together and ends exactly on its target', () => {
   const a = {x: 0, y: 0, cx: 0, cy: 0, s: 1}, b = {x: 100, y: 50, cx: 10, cy: 20, s: 4};
   assert.deepEqual(between(a, b, 1), b);
-  assert.equal(between(a, b, 0.5).s, 2);
+  assert.ok(Math.abs(between(a, b, 0.5).s - 2) < 1e-9);
 });
 
 test('without a headline the camera goes from the article straight to the quote', () => {
   const plain = {...clip, headline: [], headlineAt: null};
   const {article, quote} = shots(plain, 1280, 720);
-  assert.deepEqual(cameraAt(plain, 1280, 720, 10), article);
+  // A long lead-in: hold, then a move of MAX_GLIDE seconds that arrives as the quote is spoken.
+  assert.deepEqual(cameraAt(plain, 1280, 720, 8.4), article);
+  assert.notDeepEqual(cameraAt(plain, 1280, 720, 9), article);
   assert.deepEqual(cameraAt(plain, 1280, 720, 14.4), quote);
+});
+
+test('a short lead-in moves the whole time, so the page never sits still and then lurches', () => {
+  // Harris's letter: the quote is spoken 5.57 s in.
+  const harris = {...clip, headline: [], headlineAt: null, lines: [{box: [607, 263, 617, 56], start: 5.57, end: 7.89}]};
+  const {article, quote} = shots(harris, 1280, 720);
+  assert.deepEqual(cameraAt(harris, 1280, 720, 0.3), article);
+  assert.notDeepEqual(cameraAt(harris, 1280, 720, 1), article);
+  assert.deepEqual(cameraAt(harris, 1280, 720, 5.57), quote);
 });
 
 test('the headline shot never makes a wide clipping wider than the frame', () => {
