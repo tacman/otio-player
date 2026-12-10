@@ -17,6 +17,20 @@ if (!input || !output) {
 }
 const flag = (name) => flags.find((f) => f.startsWith(`--${name}=`))?.split('=')[1];
 const projection = JSON.parse(readFileSync(input, 'utf8'));
+// A map clip draws from JSON it fetches (county shapes, census counts). The render page is served from another
+// origin than the media, and fetch() needs CORS where <img> does not, so read them here and pass them inline as
+// data: URLs, once per file.
+const inlined = new Map();
+for (const clip of projection.clips) for (const key of ['shapes', 'data']) {
+  const url = clip.map?.[key]?.url;
+  if (!url || url.startsWith('data:')) continue;
+  if (!inlined.has(url)) {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`${url}: ${response.status}`);
+    inlined.set(url, `data:application/json;base64,${Buffer.from(await response.arrayBuffer()).toString('base64')}`);
+  }
+  clip.map[key].url = inlined.get(url);
+}
 const inputProps = {projection, motion: true, captions: flags.includes('--captions')};
 const scale = Number(flag('scale') ?? 1);
 const concurrency = flag('concurrency') ? Number(flag('concurrency')) : null;

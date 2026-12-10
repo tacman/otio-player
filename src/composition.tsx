@@ -2,18 +2,22 @@
 import {fadeLevel} from './fade';
 import {type Cue, cueAt, subtitleAt, subtitleChunks} from './subtitles';
 import {type Clipping, cameraAt, marked, pullAt, pullQuote, transform} from './clipping';
-import React from 'react';
-import {AbsoluteFill, Easing, Img, Sequence, interpolate, Html5Audio as Audio, Html5Video as Video, useCurrentFrame, useVideoConfig} from 'remotion';
+import {type CountyPopulation, type MapSpec, PALETTE, count, labelSide, largest, project, radius, series, timing, valueAt, yearAt} from './map';
+import type {Topology} from 'topojson-specification';
+import React, {useEffect, useMemo, useState} from 'react';
+import {AbsoluteFill, Easing, Img, Sequence, continueRender, delayRender, interpolate, Html5Audio as Audio, Html5Video as Video, useCurrentFrame, useVideoConfig} from 'remotion';
 
 export type PlaybackClip = {
   id: string; assetId: string; name: string; kind: 'image' | 'audio' | 'video'; url: string;
   startFrame: number; durationFrames: number; sourceStartSeconds: number; layer: number;
-  gain: number; muted: boolean; layout: 'editorial' | 'lower-third' | 'title' | 'credits' | 'chat' | 'clipping'; caption: string; eyebrow: string; credit: string;
+  gain: number; muted: boolean; layout: 'editorial' | 'lower-third' | 'title' | 'credits' | 'chat' | 'clipping' | 'map'; caption: string; eyebrow: string; credit: string;
   /** A drawing made after this picture: the clip opens on the picture, then dissolves to the drawing. */
   drawn?: string | null;
   chat?: {previous?: {speaker: string; text: string}; outgoing?: boolean; time?: string};
   /** For the `clipping` layout: headline and quote boxes on the image, timed to the narration. */
   clipping?: Clipping | null;
+  /** For the `map` layout: counties, the census years to step through, and where the shapes and counts are. */
+  map?: MapSpec | null;
   /** For the `credits` layout: the roll in sections; without it the caption's text sections are shown. */
   roll?: CreditSection[] | null;
   /** Closed captions timed in seconds of the clip; without them the caption is split evenly over the clip. */
@@ -55,23 +59,33 @@ const reveal = (amount: number): React.CSSProperties => ({clipPath: `inset(0 ${(
 
 const HEADING: React.CSSProperties = {fontSize:16,letterSpacing:4,textTransform:'uppercase',color:'#d9b071',marginBottom:22};
 
+/** The credit roll's measure: a margin column for section names, a reading column for the credits themselves. */
+const ROLL = {left: 300, width: 660, gutter: 48};
+const SMALL_CAPS: React.CSSProperties = {fontSize:14,letterSpacing:3.5,textTransform:'uppercase'};
+
 /**
- * One section of the rolling credits. Items sit on a centre line, film style: what it is (year and title) to the
- * left, who made it to the right, so long credits stay two short columns instead of one wrapped line.
+ * One section of the rolling credits, set like a book's colophon rather than a stack of centred lines: the
+ * section name sits in a narrow margin column in gold small caps, the credits read down a left-aligned column.
+ * A maker is a name in the serif with the years after it in small grey figures; a dated source is a date column
+ * and the headline; a group (a collection) gets a quiet small-caps label above its names.
  */
 function CreditRollSection({section}: {section: CreditSection}) {
-  return <div style={{marginBottom:64}}>
-    <div style={HEADING}>{section.heading}</div>
-    {(section.groups ?? []).map((group, i) => <div key={i} style={{marginBottom:30}}>
-      {group.name && <div style={{fontFamily:'Georgia, serif',fontSize:27,color:'#fffaf1',marginBottom:8}}>{group.name}</div>}
-      {group.items.map((item, j) => item.by
-        ? <div key={j} style={{display:'grid',gridTemplateColumns:'1fr 1fr',columnGap:28,fontSize:21,lineHeight:1.55}}>
-            <div style={{textAlign:'right',color:'#e5dfd5'}}>{item.when && <span style={{color:'#a99f8f',marginRight:12}}>{item.when}</span>}{item.title}</div>
-            <div style={{textAlign:'left',color:'#bfb6a8',fontStyle:'italic'}}>{item.by}</div>
-          </div>
-        : <div key={j} style={{fontSize:21,lineHeight:1.55,color:'#e5dfd5'}}>{item.when && <span style={{color:'#a99f8f',marginRight:12}}>{item.when}</span>}{item.title}</div>)}
-    </div>)}
-    {(section.lines ?? []).map((line, i) => <div key={i} style={{fontSize:19,lineHeight:1.5,color:'#d8d1c5',maxWidth:'64%',margin:'0 auto 10px'}}>{line}</div>)}
+  return <div style={{display:'grid',gridTemplateColumns:`${ROLL.left - ROLL.gutter}px ${ROLL.width}px`,columnGap:ROLL.gutter,marginBottom:72,textAlign:'left'}}>
+    <div style={{...SMALL_CAPS,color:'#d9b071',textAlign:'right',paddingTop:8,lineHeight:1.5}}>{section.heading}</div>
+    <div>
+      {(section.groups ?? []).map((group, i) => <div key={i} style={{marginBottom:28}}>
+        {group.name && <div style={{...SMALL_CAPS,fontSize:12.5,color:'#9c9282',margin:'6px 0 10px'}}>{group.name}</div>}
+        {group.items.map((item, j) => item.by
+          ? <div key={j} style={{fontFamily:'Georgia, serif',fontSize:25,lineHeight:1.5,color:'#fffaf1'}}>
+              {item.by}{item.when && <span style={{fontFamily:'system-ui, sans-serif',fontSize:15,color:'#9c9282',marginLeft:14,fontVariantNumeric:'tabular-nums'}}>{item.when}</span>}
+            </div>
+          : <div key={j} style={{display:'grid',gridTemplateColumns:'128px 1fr',columnGap:20,fontSize:19,lineHeight:1.45,marginBottom:7}}>
+              <div style={{color:'#9c9282',fontVariantNumeric:'tabular-nums',fontSize:15,paddingTop:3}}>{item.when}</div>
+              <div style={{fontFamily:'Georgia, serif',color:'#e9e2d6'}}>{item.title}</div>
+            </div>)}
+      </div>)}
+      {(section.lines ?? []).map((line, i) => <div key={i} style={{fontFamily:'Georgia, serif',fontSize:20,lineHeight:1.5,color:'#e9e2d6',marginBottom:12}}>{line}</div>)}
+    </div>
   </div>;
 }
 
@@ -103,6 +117,9 @@ function Visual({clip, fps, motion, captions, level}: {clip: PlaybackClip; fps: 
     : 0;
   if (clip.layout === 'clipping' && clip.clipping && clip.kind === 'image') {
     return <ClippingVisual clip={clip} clipping={clip.clipping} fps={fps} captions={captions} opacity={opacity} progress={progress}/>;
+  }
+  if (clip.layout === 'map' && clip.map) {
+    return <MapVisual clip={clip} spec={clip.map} fps={fps} captions={captions} opacity={opacity} progress={progress}/>;
   }
   if (clip.layout === 'chat') {
     const outgoing=clip.chat?.outgoing ?? false;
@@ -143,9 +160,13 @@ function Visual({clip, fps, motion, captions, level}: {clip: PlaybackClip; fps: 
       : <Video src={clip.url} preload="metadata" trimBefore={Math.round(clip.sourceStartSeconds * fps)} muted={clip.muted} volume={clip.gain * level} style={imageStyle}/>}
     {credits ? <>
     <AbsoluteFill style={{background:'rgba(4,9,15,.86)', pointerEvents:'none'}}/>
-    <div data-otio-credits style={{position:'absolute',left:0,right:0,top:`${(1-progress)*100}%`,transform:`translateY(-${progress*100}%)`,textAlign:'center',color:'#fffaf1'}}>
-      <div style={{fontSize:16,letterSpacing:4,textTransform:'uppercase',color:'#d9b071'}}>{clip.eyebrow}</div>
-      <div style={{fontFamily:'Georgia, serif',fontSize:56,margin:'14px 0 60px'}}>{clip.name}</div>
+    <div data-otio-credits style={{position:'absolute',left:0,right:0,top:`${(1-progress)*100}%`,transform:`translateY(-${progress*100}%)`,color:'#fffaf1'}}>
+      <div style={{width:ROLL.left + ROLL.width,margin:'0 auto'}}>
+      <div style={{marginLeft:ROLL.left,marginBottom:84}}>
+        <div style={{width:48,height:3,background:'#d9b071',marginBottom:26}}/>
+        <div style={{fontFamily:'Georgia, serif',fontSize:60,lineHeight:1.05}}>{clip.name}</div>
+        {clip.eyebrow && clip.eyebrow !== 'Credits' && <div style={{fontFamily:'Georgia, serif',fontStyle:'italic',fontSize:22,color:'#bfb6a8',marginTop:12}}>{clip.eyebrow}</div>}
+      </div>
       {clip.roll ? clip.roll.map((section, i) => <CreditRollSection key={i} section={section}/>)
         : clip.caption.split(/\n\s*\n/).map((section, i) => {
         const [heading, ...lines] = section.split('\n');
@@ -154,6 +175,7 @@ function Visual({clip, fps, motion, captions, level}: {clip: PlaybackClip; fps: 
           {lines.map((line, j) => <div key={j} style={{fontSize:24,lineHeight:1.6,color:'#e5dfd5'}}>{line}</div>)}
         </div>;
       })}
+      </div>
     </div>
     </> : title ? <>
     <AbsoluteFill style={{background:'radial-gradient(ellipse at center, rgba(4,9,15,.55), rgba(4,9,15,.88))', pointerEvents:'none'}}/>
@@ -221,6 +243,98 @@ function ClippingVisual({clip, clipping: c, fps, captions, opacity, progress}: {
       <span style={{background: 'rgba(0,0,0,.82)', color: '#fff', font: '500 30px/1.5 Arial, Helvetica, sans-serif', padding: '3px 12px', boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone'}}>{subtitle(clip, t, progress)}</span>
     </div>}
     {(clip.credit || clip.eyebrow) && t < LOWER_THIRD_SECONDS && <LowerThird date={clip.eyebrow ?? ''} credit={clip.credit ?? ''} wipeIn={(delay) => wipe(frame, 8 + delay, Math.round(LOWER_THIRD_SECONDS * fps) - delay)}/>}
+  </AbsoluteFill>;
+}
+
+/** JSON fetched once per URL and shared by every clip; `ready` lets a remount (a seek) draw at once. */
+const jsonLoads = new Map<string, Promise<unknown>>();
+const jsonReady = new Map<string, unknown>();
+function loadJson(url: string): Promise<unknown> {
+  let load = jsonLoads.get(url);
+  if (!load) {
+    load = fetch(url).then(r => {
+      if (!r.ok) throw new Error(`${url}: ${r.status}`);
+      return r.json();
+    }).then(v => {
+      jsonReady.set(url, v);
+      return v;
+    });
+    jsonLoads.set(url, load);
+    load.catch(() => jsonLoads.delete(url));
+  }
+  return load;
+}
+/** A JSON file the frame needs: the render waits for it (delayRender), the player shows the frame without it. */
+function useJson<T>(url: string | null | undefined): {value: T | null; error: string | null} {
+  const [state, setState] = useState<{value: T | null; error: string | null}>(() => ({value: url ? (jsonReady.get(url) as T) ?? null : null, error: null}));
+  const [handle] = useState(() => url && !jsonReady.has(url) ? delayRender(`Loading ${url}`) : null);
+  useEffect(() => {
+    if (!url) return;
+    let live = true;
+    loadJson(url).then(
+      v => { if (live) setState({value: v as T, error: null}); },
+      (e: Error) => { if (live) setState({value: null, error: e.message}); },
+    ).finally(() => { if (handle !== null) continueRender(handle); });
+    return () => { live = false; };
+  }, [url, handle]);
+  return state;
+}
+
+/**
+ * A map of counties with a dot per named county, its area proportional to the count, growing as the year counter
+ * steps through the censuses. Grey counties, no fill by value. Colours are CSS variables set on the map itself
+ * (the film's palette, or the spec's overrides), so the player page and the MP4 render the same.
+ */
+function MapVisual({clip, spec, fps, captions, opacity, progress}: {clip: PlaybackClip; spec: MapSpec; fps: number; captions: boolean; opacity: number; progress: number}) {
+  const frame = useCurrentFrame();
+  const t = frame / fps;
+  const {width: W, height: H} = useVideoConfig();
+  const shapes = useJson<Topology>(spec.shapes.url);
+  const data = useJson<CountyPopulation>(spec.data?.url);
+  const geo = useMemo(() => shapes.value ? project(shapes.value, spec, W, H) : null, [shapes.value, spec, W, H]);
+  const rows = useMemo(() => series(spec, data.value), [spec, data.value]);
+  const {from, to} = timing(spec, clip.durationFrames / fps);
+  const {pos, year} = yearAt(spec.years, t, from, to);
+  const max = largest(rows, spec.years);
+  const rMax = 0.12 * H;
+  const grow = interpolate(t, [0.3, 1.2], [0, 1], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: EASE});
+  const vars = Object.fromEntries(Object.entries({...PALETTE, ...(spec.palette ?? {})}).map(([k, v]) => [`--${k}`, v])) as React.CSSProperties;
+  const dots = geo ? rows.map(r => {
+    const c = geo.centres[r.fips];
+    const v = valueAt(r.values, spec.years, pos);
+    return c && v != null ? {...r, x: c[0], y: c[1], r: radius(v, max, rMax) * grow, shown: r.values[String(year)] ?? null} : null;
+  }).filter(d => d !== null).sort((a, b) => b.r - a.r) : [];
+  const error = shapes.error ?? data.error;
+  const edge = (px: number) => ({paintOrder: 'stroke', stroke: 'var(--otio-map-bg)', strokeWidth: px, strokeLinejoin: 'round'} as React.CSSProperties);
+  return <AbsoluteFill data-otio-map={clip.id} style={{...vars, background: 'var(--otio-map-bg)', opacity, overflow: 'hidden'}}>
+    {geo && <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{position: 'absolute', inset: 0}}>
+      {geo.shapes.filter(s => !s.named).map(s => <path key={s.id} d={s.d} fill={s.context ? 'var(--otio-map-context)' : 'var(--otio-map-land)'} stroke="var(--otio-map-edge)" strokeWidth={0.6} strokeLinejoin="round"/>)}
+      {geo.shapes.filter(s => s.named).map(s => <path key={s.id} data-otio-county={s.id} d={s.d} fill="var(--otio-map-land)" stroke="var(--otio-map-named)" strokeWidth={2} strokeLinejoin="round"/>)}
+      {geo.places.map(p => <g key={p.name} data-otio-place={p.name}>
+        <circle cx={p.x} cy={p.y} r={5} fill="var(--otio-map-place)"/>
+        <text x={p.x + 10} y={p.y + 6} fill="var(--otio-map-place)" style={{font: 'italic 20px Georgia, serif', ...edge(5)}}>{p.name}</text>
+      </g>)}
+      {dots.map(d => <circle key={d.fips} data-otio-dot={d.fips} data-r={d.r.toFixed(1)} cx={d.x} cy={d.y} r={d.r} fill="var(--otio-map-dot)" fillOpacity={0.5} stroke="var(--otio-map-dot-edge)" strokeWidth={1.5}/>)}
+      {dots.map(d => {
+        const left = labelSide(d.fips, geo.centres, d.side) === 'left';
+        const x = d.x + (left ? -1 : 1) * (Math.max(d.r, 6) + 14);
+        return <g key={d.fips} data-otio-label={d.fips} opacity={grow} textAnchor={left ? 'end' : 'start'}>
+          <text x={x} y={d.y - 4} fill="var(--otio-map-muted)" style={{font: '600 17px Arial, sans-serif', letterSpacing: 2, textTransform: 'uppercase', ...edge(5)}}>{d.label}</text>
+          <text x={x} y={d.y + 26} fill="var(--otio-map-text)" style={{font: '28px Georgia, serif', ...edge(6)}}>{d.shown == null ? '' : count(d.shown)}</text>
+        </g>;
+      })}
+    </svg>}
+    {error && <div role="alert" style={{position: 'absolute', left: 60, bottom: 60, color: 'var(--otio-map-muted)', font: '18px Arial, sans-serif'}}>Map unavailable: {error}</div>}
+    <div data-otio-year={year} style={{position: 'absolute', left: 64, top: 44, color: 'var(--otio-map-text)'}}>
+      <div style={{fontSize: 16, letterSpacing: 4, textTransform: 'uppercase', color: GOLD}}>{spec.title ?? 'Population, U.S. Census'}</div>
+      <div style={{fontFamily: 'Georgia, serif', fontSize: 84, lineHeight: 1.05, fontVariantNumeric: 'tabular-nums'}}>{year}</div>
+      <div style={{display: 'flex', gap: 6, marginTop: 10}}>{spec.years.map((y, i) =>
+        <div key={y} style={{width: 26, height: 4, background: i <= pos + 1e-6 ? GOLD : 'var(--otio-map-edge)'}}/>)}</div>
+    </div>
+    {captions && clip.caption && <div data-otio-cc style={{position: 'absolute', left: '10%', right: '10%', ...(t < LOWER_THIRD_SECONDS && (clip.credit || clip.eyebrow) ? {bottom: 104} : {bottom: 36}), textAlign: 'center'}}>
+      <span style={{background: 'rgba(0,0,0,.82)', color: '#fff', font: '500 30px/1.5 Arial, Helvetica, sans-serif', padding: '3px 12px', boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone'}}>{subtitle(clip, t, progress)}</span>
+    </div>}
+    {clip.credit && t < LOWER_THIRD_SECONDS && <LowerThird date="" credit={clip.credit} wipeIn={(delay) => wipe(frame, 8 + delay, Math.round(LOWER_THIRD_SECONDS * fps) - delay)}/>}
   </AbsoluteFill>;
 }
 
