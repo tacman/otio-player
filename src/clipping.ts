@@ -34,7 +34,10 @@ export function union(boxes: Box[]): Box {
 
 /** The three framings, for a frame of W × H. */
 export function shots(c: Clipping, W: number, H: number): {article: Camera; headline: Camera | null; quote: Camera} {
-  const article = {x: c.width / 2, y: c.height / 2, cx: W / 2, cy: H / 2, s: Math.min(0.86 * H / c.height, 0.8 * W / c.width)};
+  // The opening shot fills nearly the whole width, top of the page first, so the headline reads at once (a short,
+  // wide page is centred instead). Capped, so a narrow column is not blown up past its scan's resolution.
+  const fit = Math.min(0.92 * W / c.width, 1.5);
+  const article = {x: c.width / 2, y: Math.min(c.height / 2, 0.46 * H / fit), cx: W / 2, cy: H / 2, s: fit};
   let headline: Camera | null = null;
   if (c.headline.length) {
     const [x, y, w, h] = union(c.headline);

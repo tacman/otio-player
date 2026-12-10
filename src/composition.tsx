@@ -217,7 +217,7 @@ function ClippingVisual({clip, clipping: c, fps, captions, opacity, progress}: {
       <div style={{fontFamily: 'Georgia, serif', fontSize: panel.quote.length > 90 ? 32 : 40, lineHeight: 1.22}}>{'\u201c' + panel.quote + '\u201d'}</div>
       {panel.attribution && <Attribution text={panel.attribution}/>}
     </div>}
-    {captions && clip.caption && (clip.cues?.length ? !(c.speaker && t >= c.speaker.at && t < c.speaker.end) : t < quoteStart) && <div data-otio-cc style={{position: 'absolute', left: '10%', right: '10%', ...(t < LOWER_THIRD_SECONDS && (clip.credit || clip.eyebrow) ? {top: 36} : {bottom: 36}), textAlign: 'center'}}>
+    {captions && clip.caption && (clip.cues?.length ? !(c.speaker && t >= c.speaker.at && t < c.speaker.end) : t < quoteStart) && <div data-otio-cc style={{position: 'absolute', left: '10%', right: '10%', ...(t < LOWER_THIRD_SECONDS && (clip.credit || clip.eyebrow) ? {bottom: 104} : {bottom: 36}), textAlign: 'center'}}>
       <span style={{background: 'rgba(0,0,0,.82)', color: '#fff', font: '500 30px/1.5 Arial, Helvetica, sans-serif', padding: '3px 12px', boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone'}}>{subtitle(clip, t, progress)}</span>
     </div>}
     {(clip.credit || clip.eyebrow) && t < LOWER_THIRD_SECONDS && <LowerThird date={clip.eyebrow ?? ''} credit={clip.credit ?? ''} wipeIn={(delay) => wipe(frame, 8 + delay, Math.round(LOWER_THIRD_SECONDS * fps) - delay)}/>}
