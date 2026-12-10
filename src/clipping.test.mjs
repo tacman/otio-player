@@ -9,12 +9,21 @@ const clip = {
   quote: 'Two boats already up for this river', pullAt: 19.4, attribution: 'Des Moines Courier, March 3, 1853',
 };
 
-test('the camera holds the whole article, then arrives on the headline and the quote as they are spoken', () => {
+test('a headline the opening shot already reads gets no punch-in: article, then the quote', () => {
   const {article, headline, quote} = shots(clip, 1280, 720);
-  assert.deepEqual(cameraAt(clip, 1280, 720, 0), article);
-  assert.deepEqual(cameraAt(clip, 1280, 720, 5.9), headline);
+  assert.equal(headline, null);
+  assert.deepEqual(cameraAt(clip, 1280, 720, 5.9), article);
   assert.deepEqual(cameraAt(clip, 1280, 720, 14.4), quote);
   assert.deepEqual(cameraAt(clip, 1280, 720, 30), quote);
+});
+
+test('a headline below the opening view gets its own stop, as it is spoken, then the quote', () => {
+  const tall = {...clip, width: 900, height: 2400, headline: [[100, 1500, 700, 80]], lines: [{box: [50, 1900, 800, 50], start: 14.4, end: 15.6}]};
+  const {headline, quote} = shots(tall, 1280, 720);
+  assert.ok(headline);
+  assert.ok(headline.s * tall.width <= 0.95 * 1280 + 1e-9);
+  assert.deepEqual(cameraAt(tall, 1280, 720, 5.9), headline);
+  assert.deepEqual(cameraAt(tall, 1280, 720, 14.4), quote);
 });
 
 test('a glide moves focus and scale together and ends exactly on its target', () => {
@@ -39,12 +48,6 @@ test('a short lead-in moves the whole time, so the page never sits still and the
   assert.deepEqual(cameraAt(harris, 1280, 720, 0.3), article);
   assert.notDeepEqual(cameraAt(harris, 1280, 720, 1), article);
   assert.deepEqual(cameraAt(harris, 1280, 720, 5.57), quote);
-});
-
-test('the headline shot never makes a wide clipping wider than the frame', () => {
-  const wide = {...clip, width: 1025, height: 422, headline: [[340, 50, 300, 20]]};
-  const {headline} = shots(wide, 1280, 720);
-  assert.ok(headline.s * wide.width <= 0.95 * 1280 + 1e-9);
 });
 
 test('the whole quote is marked at once as the narrator reaches it, not line by line', () => {

@@ -39,7 +39,8 @@ export function shots(c: Clipping, W: number, H: number): {article: Camera; head
   const fit = Math.min(0.92 * W / c.width, 1.5);
   const article = {x: c.width / 2, y: Math.min(c.height / 2, 0.46 * H / fit), cx: W / 2, cy: H / 2, s: fit};
   let headline: Camera | null = null;
-  if (c.headline.length) {
+  // The opening shot already reads a headline at the top of the page: punching in on it again only crops it.
+  if (c.headline.length && union(c.headline)[1] + union(c.headline)[3] > (article.y + 0.5 * H / fit)) {
     const [x, y, w, h] = union(c.headline);
     // Never wider than the frame: on a wide, short clipping a big zoom cuts off the lines below the headline.
     headline = {x: x + w / 2, y: y + h / 2, cx: W / 2, cy: 0.42 * H, s: Math.min(0.82 * W / w, 1.6, 0.95 * W / c.width)};
