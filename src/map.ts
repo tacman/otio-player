@@ -8,13 +8,13 @@
  * file (`counties[FIPS].pop[year]`) or from each county's own `values`. Everything here is a pure function of the
  * data, the frame size and the time, so a frame renders the same in the player and the MP4.
  */
-import {geoCentroid, geoConicEqualArea, geoPath} from 'd3-geo';
+import {geoCentroid, geoConicEqualArea, geoContains, geoPath} from 'd3-geo';
 import {feature} from 'topojson-client';
 import type {Feature, FeatureCollection, Geometry} from 'geojson';
 import type {GeometryCollection, Topology} from 'topojson-specification';
 
 /** A county shown with a dot. `values` (year → count) wins over the data file; `label` over its name there. */
-export type MapCounty = {fips: string; label?: string; values?: Record<string, number>; side?: 'left' | 'right'};
+export type MapCounty = {fips: string; label?: string; values?: Record<string, number>; side?: 'left' | 'right'; perDot?: number};
 /** A town or city marked as a point for orientation ("Washington"). */
 export type MapPlace = {name: string; lon: number; lat: number};
 export type MapSpec = {
@@ -24,6 +24,13 @@ export type MapSpec = {
   data?: {url: string} | null;
   /** FIPS prefixes of the counties drawn: "51" is all of Virginia, "11001" one county. */
   area: string[];
+  /**
+   * `density` (the default): tiny dots scattered inside each named county, one per `perDot` people, filling it as
+   * the count rises. `proportional`: one dot per county whose area is proportional to the count.
+   */
+  style?: 'density' | 'proportional' | null;
+  /** People per dot in the density style; 1000 by default. A county's own `perDot` wins (a small county: 100). */
+  perDot?: number | null;
   /** FIPS prefixes the frame is fitted to; the whole area when absent. */
   fit?: string[] | null;
   counties: MapCounty[];
@@ -98,11 +105,37 @@ export function radius(value: number, largest: number, max: number): number {
 }
 
 /** Each named county's counts by year, from its own values or the data file, and the name to show. */
-export function series(spec: MapSpec, data: CountyPopulation | null): {fips: string; label: string; values: Record<string, number>; side?: 'left' | 'right'}[] {
+export function series(spec: MapSpec, data: CountyPopulation | null): {fips: string; label: string; values: Record<string, number>; side?: 'left' | 'right'; perDot: number}[] {
   return spec.counties.map(c => {
     const row = data?.counties[c.fips];
-    return {fips: c.fips, label: c.label ?? (row?.name ?? c.fips).replace(/ County$/, ''), values: c.values ?? row?.pop ?? {}, side: c.side};
+    const perDot = c.perDot ?? spec.perDot ?? DEFAULT_PER_DOT;
+    return {fips: c.fips, label: c.label ?? (row?.name ?? c.fips).replace(/ County$/, ''), values: c.values ?? row?.pop ?? {}, side: c.side, perDot: perDot > 0 ? perDot : DEFAULT_PER_DOT};
   });
+}
+
+/** People per dot when neither the map nor the county says. */
+export const DEFAULT_PER_DOT = 1000;
+
+/** How many dots a count fills: whole dots only, so a dot always stands for `perDot` people. */
+export const dotsFor = (value: number | null, perDot: number) => value == null || value <= 0 ? 0 : Math.floor(value / perDot);
+
+/** The most dots a county needs over the years shown: how many places to scatter for it. */
+export function mostDots(row: {values: Record<string, number>; perDot: number}, years: number[]): number {
+  return Math.max(0, ...years.map(y => dotsFor(row.values[String(y)] ?? null, row.perDot)));
+}
+
+/** A small seeded random generator (mulberry32), seeded from a string, so a county's dots never move. */
+export function random(seed: string): () => number {
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 16777619);
+  let a = h >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
 /** The largest count any named county reaches in the years shown: the size of the biggest dot. */
@@ -118,13 +151,18 @@ export type MapFrame = {
   /** Named counties' centres in frame pixels. */
   centres: Record<string, [number, number]>;
   places: {name: string; x: number; y: number}[];
+  /** Named counties' bounds in frame pixels, [[left, top], [right, bottom]]: density labels sit beside them. */
+  boxes: Record<string, [[number, number], [number, number]]>;
+  /** Dot-density places by county, in the order dots appear: the first n are the county's n dots. */
+  dots: Record<string, [number, number][]>;
 };
 
 /**
  * The counties projected into a W × H frame: an equal-area conic centred on the fitted counties, fitted with a
  * margin; `top` keeps clear of the counter. Counties outside `fit` but inside `area` are drawn as context.
  */
-export function project(topology: Topology, spec: MapSpec, W: number, H: number, margin = {top: 0.14, right: 0.06, bottom: 0.1, left: 0.06}): MapFrame {
+export function project(topology: Topology, spec: MapSpec, W: number, H: number, margin = {top: 0.14, right: 0.06, bottom: 0.1, left: 0.06},
+  dotCounts: Record<string, number> = {}, dotRadius = 1.6): MapFrame {
   const all = feature(topology, topology.objects.counties as GeometryCollection) as unknown as FeatureCollection<Geometry>;
   const id = (f: Feature) => String(f.id ?? '').padStart(5, '0');
   const drawn = all.features.filter(f => inArea(id(f), spec.area));
@@ -137,16 +175,43 @@ export function project(topology: Topology, spec: MapSpec, W: number, H: number,
   const named = new Set(spec.counties.map(c => c.fips));
   const fitIds = new Set(target.features.map(id));
   const centres: Record<string, [number, number]> = {};
+  const dots: Record<string, [number, number][]> = {};
+  const boxes: Record<string, [[number, number], [number, number]]> = {};
   const shapes = drawn.map(f => {
     const fips = id(f);
-    if (named.has(fips)) centres[fips] = path.centroid(f) as [number, number];
+    if (named.has(fips)) {
+      centres[fips] = path.centroid(f) as [number, number];
+      boxes[fips] = path.bounds(f) as [[number, number], [number, number]];
+    }
+    if (named.has(fips) && dotCounts[fips] > 0) dots[fips] = scatter(f, projection, path.bounds(f), dotCounts[fips], dotRadius, fips);
     return {id: fips, d: path(f) ?? '', named: named.has(fips), context: !fitIds.has(fips)};
   });
   const places = (spec.places ?? []).map(p => {
     const xy = projection([p.lon, p.lat]);
     return xy ? {name: p.name, x: xy[0], y: xy[1]} : null;
   }).filter((p): p is {name: string; x: number; y: number} => p !== null);
-  return {shapes, centres, places};
+  return {shapes, centres, places, dots, boxes};
+}
+
+/**
+ * `n` places inside a county, by seeded rejection sampling in frame pixels: a place is kept only when the dot drawn
+ * there, its whole radius, lies inside the boundary. Uniform on screen, which with an equal-area projection is
+ * uniform on the ground. The same county always gets the same places, in the same order.
+ */
+export function scatter(f: Feature<Geometry>, projection: {invert?: ((p: [number, number]) => [number, number] | null) | null}, bounds: [[number, number], [number, number]], n: number, r: number, seed: string): [number, number][] {
+  const rand = random(seed);
+  const [[x0, y0], [x1, y1]] = bounds;
+  const inside = (x: number, y: number) => {
+    const p = projection.invert?.([x, y]);
+    return !!p && geoContains(f, p);
+  };
+  const edge = r + 0.5;
+  const out: [number, number][] = [];
+  for (let tries = 0; out.length < n && tries < n * 400; tries++) {
+    const x = x0 + rand() * (x1 - x0), y = y0 + rand() * (y1 - y0);
+    if (inside(x, y) && inside(x - edge, y) && inside(x + edge, y) && inside(x, y - edge) && inside(x, y + edge)) out.push([x, y]);
+  }
+  return out;
 }
 
 /** Which side of its dot a county's label goes: away from the other named counties, unless the spec says. */

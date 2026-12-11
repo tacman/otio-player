@@ -3,6 +3,7 @@
 // browser player uses. Usage:
 //   node render.mjs <playback.json> <out.mp4> [--captions] [--scale=1.5] [--still=<out.jpg>] [--still-frame=90]
 //                   [--concurrency=N] [--frames=0-299] [--gl=angle|swangle|swiftshader] [--log=verbose]
+//                   [--public=<site public dir> | --base=<site url>]   (for a map clip's site-relative /maps/… files)
 // Captions are off by default: published video carries them as a separate caption track (SRT).
 import {existsSync, readFileSync} from 'node:fs';
 import {dirname, resolve} from 'node:path';
@@ -19,16 +20,25 @@ const flag = (name) => flags.find((f) => f.startsWith(`--${name}=`))?.split('=')
 const projection = JSON.parse(readFileSync(input, 'utf8'));
 // A map clip draws from JSON it fetches (county shapes, census counts). The render page is served from another
 // origin than the media, and fetch() needs CORS where <img> does not, so read them here and pass them inline as
-// data: URLs, once per file.
+// data: URLs, once per file. A site-relative URL (/maps/…) is read from --public=<dir> (the site's public
+// directory) when given, else fetched from --base=<url>.
+const publicDir = flag('public');
+const base = flag('base');
 const inlined = new Map();
+async function readJson(url) {
+  if (/^[a-z]+:/i.test(url) || !(publicDir || base)) {
+    if (!/^https?:/i.test(url)) throw new Error(`${url}: a site-relative map file needs --public=<dir> or --base=<url>`);
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`${url}: ${response.status}`);
+    return Buffer.from(await response.arrayBuffer());
+  }
+  if (publicDir) return readFileSync(resolve(publicDir, url.replace(/^\/+/, '').split(/[?#]/)[0]));
+  return readJson(new URL(url, base).href);
+}
 for (const clip of projection.clips) for (const key of ['shapes', 'data']) {
   const url = clip.map?.[key]?.url;
   if (!url || url.startsWith('data:')) continue;
-  if (!inlined.has(url)) {
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`${url}: ${response.status}`);
-    inlined.set(url, `data:application/json;base64,${Buffer.from(await response.arrayBuffer()).toString('base64')}`);
-  }
+  if (!inlined.has(url)) inlined.set(url, `data:application/json;base64,${(await readJson(url)).toString('base64')}`);
   clip.map[key].url = inlined.get(url);
 }
 const inputProps = {projection, motion: true, captions: flags.includes('--captions')};

@@ -2,7 +2,7 @@
 import {fadeLevel} from './fade';
 import {type Cue, cueAt, subtitleAt, subtitleChunks} from './subtitles';
 import {type Clipping, cameraAt, marked, pullAt, pullQuote, transform} from './clipping';
-import {type CountyPopulation, type MapSpec, PALETTE, count, labelSide, largest, project, radius, series, timing, valueAt, yearAt} from './map';
+import {type CountyPopulation, type MapSpec, PALETTE, count, dotsFor, labelSide, largest, mostDots, project, radius, series, timing, valueAt, yearAt} from './map';
 import type {Topology} from 'topojson-specification';
 import React, {useEffect, useMemo, useState} from 'react';
 import {AbsoluteFill, Easing, Img, Sequence, continueRender, delayRender, interpolate, Html5Audio as Audio, Html5Video as Video, useCurrentFrame, useVideoConfig} from 'remotion';
@@ -291,15 +291,23 @@ function MapVisual({clip, spec, fps, captions, opacity, progress}: {clip: Playba
   const {width: W, height: H} = useVideoConfig();
   const shapes = useJson<Topology>(spec.shapes.url);
   const data = useJson<CountyPopulation>(spec.data?.url);
-  const geo = useMemo(() => shapes.value ? project(shapes.value, spec, W, H) : null, [shapes.value, spec, W, H]);
+  const density = (spec.style ?? 'density') === 'density';
   const rows = useMemo(() => series(spec, data.value), [spec, data.value]);
+  // Tiny but never lost: a county of a few thousand people may have only a handful of dots.
+  const dotR = 2 * H / 720;
+  // One scale for every county: one key under the counter, not one per county.
+  const oneScale = new Set(rows.map(r => r.perDot)).size <= 1;
+  // Density dots are scattered once, for the most any year needs; each frame shows the first n of them.
+  const geo = useMemo(() => shapes.value
+    ? project(shapes.value, spec, W, H, undefined, density ? Object.fromEntries(rows.map(r => [r.fips, mostDots(r, spec.years)])) : {}, dotR)
+    : null, [shapes.value, spec, W, H, rows, density, dotR]);
   const {from, to} = timing(spec, clip.durationFrames / fps);
   const {pos, year} = yearAt(spec.years, t, from, to);
   const max = largest(rows, spec.years);
   const rMax = 0.12 * H;
   const grow = interpolate(t, [0.3, 1.2], [0, 1], {extrapolateLeft: 'clamp', extrapolateRight: 'clamp', easing: EASE});
   const vars = Object.fromEntries(Object.entries({...PALETTE, ...(spec.palette ?? {})}).map(([k, v]) => [`--${k}`, v])) as React.CSSProperties;
-  const dots = geo ? rows.map(r => {
+  const dots = geo && !density ? rows.map(r => {
     const c = geo.centres[r.fips];
     const v = valueAt(r.values, spec.years, pos);
     return c && v != null ? {...r, x: c[0], y: c[1], r: radius(v, max, rMax) * grow, shown: r.values[String(year)] ?? null} : null;
@@ -314,6 +322,25 @@ function MapVisual({clip, spec, fps, captions, opacity, progress}: {clip: Playba
         <circle cx={p.x} cy={p.y} r={5} fill="var(--otio-map-place)"/>
         <text x={p.x + 10} y={p.y + 6} fill="var(--otio-map-place)" style={{font: 'italic 20px Georgia, serif', ...edge(5)}}>{p.name}</text>
       </g>)}
+      {density && rows.map(r => {
+        const n = Math.min(geo.dots[r.fips]?.length ?? 0, dotsFor(valueAt(r.values, spec.years, pos), r.perDot));
+        return <g key={r.fips} data-otio-dots={r.fips} data-n={n} fill="var(--otio-map-dot)">
+          {(geo.dots[r.fips] ?? []).slice(0, n).map(([x, y], i) => <circle key={i} cx={x} cy={y} r={dotR}/>)}
+        </g>;
+      })}
+      {density && rows.map(r => {
+        const box = geo.boxes[r.fips];
+        if (!box) return null;
+        const left = labelSide(r.fips, geo.centres, r.side) === 'left';
+        const x = left ? box[0][0] - 14 : box[1][0] + 14;
+        const y = geo.centres[r.fips][1];
+        const shown = r.values[String(year)];
+        return <g key={r.fips} data-otio-label={r.fips} textAnchor={left ? 'end' : 'start'}>
+          <text x={x} y={y - 18} fill="var(--otio-map-muted)" style={{font: '600 17px Arial, sans-serif', letterSpacing: 2, textTransform: 'uppercase', ...edge(5)}}>{r.label}</text>
+          <text x={x} y={y + 12} fill="var(--otio-map-text)" style={{font: '28px Georgia, serif', ...edge(6)}}>{shown == null ? '' : count(shown)}</text>
+          {!oneScale && <text x={x} y={y + 36} fill="var(--otio-map-muted)" style={{font: 'italic 16px Georgia, serif', ...edge(5)}}>{`1 dot = ${count(r.perDot)} people`}</text>}
+        </g>;
+      })}
       {dots.map(d => <circle key={d.fips} data-otio-dot={d.fips} data-r={d.r.toFixed(1)} cx={d.x} cy={d.y} r={d.r} fill="var(--otio-map-dot)" fillOpacity={0.5} stroke="var(--otio-map-dot-edge)" strokeWidth={1.5}/>)}
       {dots.map(d => {
         const left = labelSide(d.fips, geo.centres, d.side) === 'left';
@@ -330,11 +357,16 @@ function MapVisual({clip, spec, fps, captions, opacity, progress}: {clip: Playba
       <div style={{fontFamily: 'Georgia, serif', fontSize: 84, lineHeight: 1.05, fontVariantNumeric: 'tabular-nums'}}>{year}</div>
       <div style={{display: 'flex', gap: 6, marginTop: 10}}>{spec.years.map((y, i) =>
         <div key={y} style={{width: 26, height: 4, background: i <= pos + 1e-6 ? GOLD : 'var(--otio-map-edge)'}}/>)}</div>
+      {density && oneScale && rows.length > 0 && <div data-otio-key style={{display: 'flex', alignItems: 'center', gap: 10, marginTop: 16, font: 'italic 18px Georgia, serif', color: 'var(--otio-map-muted)'}}>
+        <svg width={dotR * 2 + 2} height={dotR * 2 + 2}><circle cx={dotR + 1} cy={dotR + 1} r={dotR} fill="var(--otio-map-dot)"/></svg>
+        {`1 dot = ${count(rows[0].perDot)} people`}
+      </div>}
     </div>
-    {captions && clip.caption && <div data-otio-cc style={{position: 'absolute', left: '10%', right: '10%', ...(t < LOWER_THIRD_SECONDS && (clip.credit || clip.eyebrow) ? {bottom: 104} : {bottom: 36}), textAlign: 'center'}}>
+    {captions && clip.caption && <div data-otio-cc style={{position: 'absolute', left: '10%', right: '10%', ...(clip.credit ? {bottom: 104} : {bottom: 36}), textAlign: 'center'}}>
       <span style={{background: 'rgba(0,0,0,.82)', color: '#fff', font: '500 30px/1.5 Arial, Helvetica, sans-serif', padding: '3px 12px', boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone'}}>{subtitle(clip, t, progress)}</span>
     </div>}
-    {clip.credit && t < LOWER_THIRD_SECONDS && <LowerThird date="" credit={clip.credit} wipeIn={(delay) => wipe(frame, 8 + delay, Math.round(LOWER_THIRD_SECONDS * fps) - delay)}/>}
+    {/* The source stays up for the whole map, with the census year the counts on screen come from. */}
+    {clip.credit && <LowerThird date={`${year} census`} credit={clip.credit} wipeIn={(delay) => wipe(frame, 8 + delay, clip.durationFrames - delay)}/>}
   </AbsoluteFill>;
 }
 

@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {count, HOLD, labelSide, largest, project, radius, series, timing, valueAt, yearAt} from './map.ts';
+import {count, dotsFor, HOLD, labelSide, largest, mostDots, project, radius, series, timing, valueAt, yearAt} from './map.ts';
 
 const years = [1950, 1960, 1970, 1980, 1990, 2000, 2010, 2020];
 const data = {counties: {
@@ -67,4 +67,42 @@ test('Virginia fits the frame; Loudoun is north-east of Rappahannock, Washington
   assert.equal(labelSide('51157', frame.centres), 'left');
   assert.equal(labelSide('51107', frame.centres), 'right');
   assert.equal(labelSide('51107', frame.centres, 'left'), 'left');
+});
+
+/** Rings of an SVG path from d3-geo (M…L…Z), for an independent point-in-polygon check. */
+function rings(d) {
+  return d.split('M').filter(Boolean).map(part => part.replace(/Z/g, '').split('L').map(pt => pt.split(',').map(Number)));
+}
+function inPath(d, x, y) {
+  let inside = false;
+  for (const ring of rings(d)) for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i], [xj, yj] = ring[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+test('density dots: one per perDot people, a county may set its own, whole dots only', () => {
+  const rows = series({...spec, perDot: 1000, counties: [{fips: '51157', perDot: 100}, {fips: '51107'}]}, data);
+  assert.deepEqual(rows.map(r => r.perDot), [100, 1000]);
+  assert.equal(mostDots(rows[0], years), 73);
+  assert.equal(mostDots(rows[1], years), 420);
+  assert.equal(dotsFor(21147, 1000), 21);
+  assert.equal(dotsFor(null, 1000), 0);
+  assert.equal(series(spec, data)[0].perDot, 1000, 'default');
+});
+
+test('density dots fall inside their county, the same every time, and grow by adding to the end', () => {
+  const topology = JSON.parse(readFileSync(new URL('../node_modules/us-atlas/counties-10m.json', import.meta.url), 'utf8'));
+  const a = project(topology, spec, 1280, 720, undefined, {'51157': 73, '51107': 420});
+  const b = project(topology, spec, 1280, 720, undefined, {'51157': 73, '51107': 420});
+  assert.deepEqual(a.dots, b.dots, 'seeded: same places on every render');
+  assert.equal(a.dots['51157'].length, 73);
+  assert.equal(a.dots['51107'].length, 420);
+  for (const fips of ['51157', '51107']) {
+    const d = a.shapes.find(s => s.id === fips).d;
+    for (const [x, y] of a.dots[fips]) for (const [dx, dy] of [[0, 0], [2, 0], [-2, 0], [0, 2], [0, -2]]) assert.ok(inPath(d, x + dx, y + dy), `${fips} dot at ${x},${y} is inside`);
+  }
+  const fewer = project(topology, spec, 1280, 720, undefined, {'51107': 21});
+  assert.deepEqual(fewer.dots['51107'], a.dots['51107'].slice(0, 21), 'the first dots are always the same ones');
 });

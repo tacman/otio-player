@@ -31,15 +31,19 @@ A clip's `layout` picks how it is drawn: `editorial`, `lower-third` (a picture w
 small source line), `title`, `credits`, `chat`, `clipping` (a newspaper page: camera moves, quote highlight and
 pull quote) and `map`.
 
-A `map` clip draws U.S. counties with a dot per named county, its **area** proportional to the count, growing as a
-year counter steps through the census years. No colour fill by value.
+A `map` clip draws U.S. counties and a year counter stepping through the census years. In the default `density`
+style each named county fills with tiny dots, one per `perDot` people (1000 by default; a county may set its own),
+placed by seeded rejection sampling inside the boundary, so every render and scrub shows the same dots; a rising
+count adds dots and a falling one removes the newest. The `proportional` style draws one dot per county with its
+**area** proportional to the count. No colour fill by value.
 
 ```json
 {"layout": "map", "map": {
   "shapes": {"url": "/maps/us-counties-10m.json"},
   "data": {"url": "/maps/census/counties-51.json"},
   "area": ["51", "24", "11"], "fit": ["51"],
-  "counties": [{"fips": "51157"}, {"fips": "51107", "side": "right"}],
+  "style": "density", "perDot": 1000,
+  "counties": [{"fips": "51157", "perDot": 100}, {"fips": "51107", "side": "right"}],
   "years": [1950, 1960, 1970, 1980, 1990, 2000, 2010, 2020],
   "places": [{"name": "Washington", "lon": -77.0365, "lat": 38.8977}],
   "from": 1.5, "to": 12
@@ -50,7 +54,8 @@ year counter steps through the census years. No colour fill by value.
 `{"counties": {"51157": {"name": "Rappahannock County", "pop": {"1950": 6112}}}}`, or give each county its own
 `values`. Colours are CSS variables (`--otio-map-bg`, `--otio-map-land`, `--otio-map-dot`, …) set on the map from
 the film's dark palette, overridable with `palette`, so the player and the render agree. `otio-render` fetches a
-map's JSON itself and passes it inline, so the media server needs no CORS headers.
+map's JSON itself and passes it inline, so the media server needs no CORS headers; site-relative map URLs
+(`/maps/…`) are read from `--public=<the site's public dir>` or fetched from `--base=<site url>`.
 
 ## Render to MP4
 
